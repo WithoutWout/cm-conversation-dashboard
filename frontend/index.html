@@ -44087,6 +44087,10 @@
       }
 
       let aiExportMatchedOnly = false
+      // Kept across opens, unlike the scope: these mean the same thing for
+      // every search, so a remembered choice is never a silently ignored one.
+      let aiExportContexts = false
+      let aiExportMetadata = false
 
       function openAiExportModal() {
         if (!convDbPath) {
@@ -44136,7 +44140,22 @@
                   the same file. Search for something, or use one of the
                   feedback or recognition filters, to pick them apart.
                 </p>`
-          }`
+          }
+          <label style="display:block;margin-top:14px">Also include</label>
+          <div class="radio-group ai-export-choice" style="margin-top:6px">
+            <label class="radio-option">
+              <input type="checkbox" id="aiExportContexts"
+                ${aiExportContexts ? "checked" : ""}>
+              Context &mdash; the context variables of each conversation
+              (channel, page, and so on), written where they change
+            </label>
+            <label class="radio-option">
+              <input type="checkbox" id="aiExportMetadata"
+                ${aiExportMetadata ? "checked" : ""}>
+              Metadata &mdash; what each answer carried, as set on the Article
+              or Dialog node behind it
+            </label>
+          </div>`
         document.getElementById("aiExportModal").classList.add("open")
       }
 
@@ -44155,7 +44174,13 @@
           'input[name="ai-export-scope"]:checked',
         )
         aiExportMatchedOnly = !!picked && picked.value === "matched"
-        const options = { matchedTurnsOnly: aiExportMatchedOnly }
+        aiExportContexts = !!document.getElementById("aiExportContexts")?.checked
+        aiExportMetadata = !!document.getElementById("aiExportMetadata")?.checked
+        const options = {
+          matchedTurnsOnly: aiExportMatchedOnly,
+          includeContexts: aiExportContexts,
+          includeMetadata: aiExportMetadata,
+        }
         closeAiExportModal()
         const btn = document.getElementById("convAiExportBtn")
         const oldHtml = btn ? btn.innerHTML : ""
