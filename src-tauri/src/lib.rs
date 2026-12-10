@@ -10827,6 +10827,54 @@ struct AiExportOptions {
     /// "everything" under a label claiming otherwise.
     #[serde(default)]
     matched_turns_only: bool,
+    /// Each turn's context variables (`contexts`), written on the first turn
+    /// and again only where the set changes — see [`AiExportTags`].
+    #[serde(default)]
+    include_contexts: bool,
+    /// Each answer's `OutputMetadata`, as `meta:` filter keys.
+    #[serde(default)]
+    include_metadata: bool,
+}
+
+/// Which per-turn tag sets go into the file. Off by default: both are bulky,
+/// and most questions put to a model about a conversation do not need them.
+#[derive(Default, Debug, Clone, Copy)]
+struct AiExportTags {
+    contexts: bool,
+    metadata: bool,
+}
+
+/// A turn's context variables as `{name: value}`, empty values left out —
+/// the same `{name, value}` array `context_index` is built from.
+fn ai_export_context_map(raw: &str) -> serde_json::Map<String, serde_json::Value> {
+    let mut map = serde_json::Map::new();
+    let t = raw.trim();
+    if t.is_empty() || t == "[]" || t == "null" {
+        return map;
+    }
+    if let Ok(items) = serde_json::from_str::<Vec<CsvContext>>(t) {
+        for c in items {
+            let name = c.name.as_deref().unwrap_or("").trim();
+            let value = c.value.as_deref().unwrap_or("").trim();
+            if !name.is_empty() && !value.is_empty() {
+                map.insert(name.to_string(), serde_json::Value::String(value.to_string()));
+            }
+        }
+    }
+    map
+}
+
+/// An answer's metadata as `{key: value}`, read by `metadata_index_rows` so
+/// the keys are spelled exactly as `meta:"key"="value"` in the query: nested
+/// values flattened to `key.sub`, per-message ids and clocks left out.
+fn ai_export_metadata_map(raw: &str) -> serde_json::Map<String, serde_json::Value> {
+    let mut map = serde_json::Map::new();
+    for (name, value) in metadata_index_rows(raw) {
+        if !value.trim().is_empty() {
+            map.insert(name, serde_json::Value::String(value));
+        }
+    }
+    map
 }
 
 /// The temp table of matching `log_id`s, when the export is narrowed to them.
@@ -10843,10 +10891,11 @@ fn ai_export_header(
     search_context: &serde_json::Value,
     session_count: usize,
     matched_turns_only: bool,
+    tags: AiExportTags,
 ) -> serde_json::Value {
-    serde_json::json!({
+    let mut header = serde_json::json!({
         "record_type": "export_header",
-        "schema_version": 6,
+        "schema_version": 7,
         "exported_at": exported_at,
         "session_count": session_count,
         "search_context": search_context,
@@ -10870,11 +10919,31 @@ fn ai_export_header(
             "entity_matches": "Entities the recognizer found in the user's text, with the text that matched.",
             "feedback_targets": "Each thumbs up/down already joined to the answer it rated, so this join does not need redoing. target_resolution says how certain that join is: 'originatingInteractionId' = the log stated it; 'previousBotOutputFallback' = inferred from the preceding answer, so treat it as probable rather than certain.",
             "is_feedback_target": "Present as true only on turns that received feedback; absent on all others.",
+            "tags_included": "Which per-turn tag sets this file carries. A set marked false was not exported, so its absence on a turn says nothing about the conversation.",
             "interaction_scope": "whole_conversations = every turn of each matching conversation. matched_turns = only the turns that satisfied the search, so a conversation's chat_trace is a subset of it and the turns around a match are not present.",
             "query": "search_context.query is a boolean expression, evaluated strictly left to right with parentheses overriding: upper-case AND / OR / NOT join the terms, qa-<n> is an Article, dn-<n> a Dialog, dn-<d>-<n> one of its nodes, entity:<name> an entity the recognizer fired, ctx:\"<key>\"=\"<value>\" / meta:\"<key>\"=\"<value>\" a context or metadata value the conversation carried (\"*\" = any value), and anything else is free text (space = all of these words in one message, | = either group, \"...\" = that exact phrase). AND means both somewhere in the conversation, not both in the same turn.",
             "conventions": "Empty fields are omitted rather than sent as null, so a missing key means no value. Answer HTML has been stripped to plain text."
         },
-    })
+    });
+    // Stated even when empty: without it a reader cannot tell "no context" from
+    // "context not exported".
+    header["tags_included"] = serde_json::json!({
+        "contexts": tags.contexts,
+        "metadata": tags.metadata,
+    });
+    if let Some(legend) = header["legend"].as_object_mut() {
+        if tags.contexts {
+            legend.insert("contexts".into(), serde_json::json!(
+                "The context variables the session carried at that turn, as {name: value} — the same names and values ctx:\"<key>\"=\"<value>\" in the query refers to. Written on the first turn that has any and again only on a turn where the set changed, always as the whole set; a turn without it carries the most recent set above it."
+            ));
+        }
+        if tags.metadata {
+            legend.insert("metadata".into(), serde_json::json!(
+                "The metadata the answer on that turn carried, as {key: value}, configured on the Article or Dialog node that produced it — the keys meta:\"<key>\"=\"<value>\" in the query refers to. Nested values are flattened to key.sub; per-message ids and timestamps are left out. Present only on turns whose answer had any."
+            ));
+        }
+    }
+    header
 }
 
 /// Save-dialog default name: the search term, so exports are identifiable without
@@ -10955,6 +11024,10 @@ async fn export_conversations_for_ai(
 
     let db = db_state.inner().clone();
     let want_matched = options.matched_turns_only;
+    let tags = AiExportTags {
+        contexts: options.include_contexts,
+        metadata: options.include_metadata,
+    };
     let (sessions, search_mode, planned_turns, narrowed) =
         tauri::async_runtime::spawn_blocking(move || {
         let state = db.lock().map_err(|e| e.to_string())?;
@@ -11134,6 +11207,7 @@ WHERE m.match_log_id IS NOT NULL"#,
             &sessions,
             &search_context,
             if narrowed { Some("ai_export_matches") } else { None },
+            tags,
             &mut out,
         )?;
 
@@ -11176,6 +11250,7 @@ fn write_ai_export(
     // re-derived here, so this stays a plain function over a `Connection` and
     // remains testable without a save dialog.
     match_table: Option<&str>,
+    tags: AiExportTags,
     out: &mut impl Write,
 ) -> Result<AiExportCounts, String> {
     let exported_at = now_iso();
@@ -11189,6 +11264,7 @@ fn write_ai_export(
         search_context,
         sessions.len(),
         match_table.is_some(),
+        tags,
     );
     serde_json::to_writer(&mut *out, &header)
         .map_err(|e| format!("Cannot write export header: {e}"))?;
@@ -11205,6 +11281,10 @@ fn write_ai_export(
             Some(t) => format!(" AND log_id IN (SELECT log_id FROM {t})"),
             None => String::new(),
         };
+        // Read only when asked for: the context is a lookup into
+        // `context_blobs` per row, and neither column is small.
+        let ctx_col = if tags.contexts { CONTEXTS_EXPR } else { "''" };
+        let meta_col = if tags.metadata { "output_metadata" } else { "''" };
         let mut inter_stmt = conn
             .prepare_cached(
                 &format!(
@@ -11212,8 +11292,9 @@ fn write_ai_export(
                 log_id, interaction_uuid, timestamp_start,
                 main_interaction_type, interaction_value, output_text,
                 article_ids, dialog_paths, recognition_type, recognition_quality,
-                articles, feedback_info, recognition_details
-            FROM interactions
+                articles, feedback_info, recognition_details,
+                {ctx_col}, {meta_col}
+            FROM interactions i
             WHERE session_uuid = ?1{narrow}
             ORDER BY log_id ASC"#
                 ),
@@ -11246,6 +11327,8 @@ fn write_ai_export(
                         "feedbackInfo": json_or_text(&feedback_info),
                         "feedbackInfoRaw": feedback_info,
                         "recognitionDetails": json_or_text(&row.get::<_, String>(12).unwrap_or_default()),
+                        "contextsRaw": row.get::<_, String>(13).unwrap_or_default(),
+                        "outputMetadataRaw": row.get::<_, String>(14).unwrap_or_default(),
                     }))
                 })
                 .map_err(|e| format!("Query interactions export error: {e}"))?;
@@ -11267,10 +11350,34 @@ fn write_ai_export(
                 })
                 .collect::<std::collections::HashSet<_>>();
             let chat_trace = || -> Vec<serde_json::Value> {
+                // The context barely changes between turns and CM.com repeats
+                // all of it on every one, so it is written only where it
+                // changes. A turn with no context at all (a feedback row,
+                // typically) neither writes nor resets it.
+                let mut last_ctx: Option<serde_json::Map<String, serde_json::Value>> = None;
                 conversation
                     .iter()
                     .enumerate()
-                    .map(|(idx, row)| compact_turn(row, target_indexes.contains(&idx)))
+                    .map(|(idx, row)| {
+                        let mut turn = compact_turn(row, target_indexes.contains(&idx));
+                        let raw = |k: &str| row.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                        if let Some(map) = turn.as_object_mut() {
+                            if tags.contexts {
+                                let ctx = ai_export_context_map(raw("contextsRaw"));
+                                if !ctx.is_empty() && last_ctx.as_ref() != Some(&ctx) {
+                                    map.insert("contexts".into(), serde_json::Value::Object(ctx.clone()));
+                                    last_ctx = Some(ctx);
+                                }
+                            }
+                            if tags.metadata {
+                                let meta = ai_export_metadata_map(raw("outputMetadataRaw"));
+                                if !meta.is_empty() {
+                                    map.insert("metadata".into(), serde_json::Value::Object(meta));
+                                }
+                            }
+                        }
+                        turn
+                    })
                     .collect()
             };
 
@@ -15813,7 +15920,7 @@ mod tests {
 
         let mut buf: Vec<u8> = Vec::new();
         let counts =
-            write_ai_export(&conn, &sessions, &search_context, None, &mut buf)
+            write_ai_export(&conn, &sessions, &search_context, None, AiExportTags::default(), &mut buf)
                 .expect("write export");
         assert_eq!(counts.interaction_count, 3);
         assert_eq!(counts.feedback_count, 1);
@@ -15872,6 +15979,67 @@ mod tests {
         assert_eq!(s_a["chat_trace"][0]["turn_kind"], "user_and_bot");
     }
 
+    /// Contexts and metadata are opt-in, the header says which were exported,
+    /// and a context is written only where it changes — CM.com repeats the
+    /// whole set on every turn, which is a lot of tokens saying nothing new.
+    #[test]
+    fn tags_are_exported_only_when_asked_and_contexts_only_where_they_change() {
+        let conn = test_conn();
+        let insert = |log_id: i64, ctx: &str, meta: &str| {
+            conn.execute(
+                "INSERT INTO interactions (log_id, interaction_uuid, session_uuid, \
+                 timestamp_start, timestamp_end, culture, interaction_value, output_text, \
+                 main_interaction_type, all_interaction_types, feedback_info, \
+                 recognition_quality, recognition_type, contexts, output_metadata, imported_at) \
+                 VALUES (?1,?2,'s-a',?3,?3,'nl','Vraag','Antwoord.','QA','QA','',88.0,'Entity Recognition',?4,?5,0)",
+                params![log_id, format!("uuid-{log_id}"), format!("2026-03-25T09:3{log_id}:00"), ctx, meta],
+            )
+            .expect("insert interaction");
+        };
+        let web = r#"[{"name":"channel","value":"web"},{"name":"empty","value":""}]"#;
+        let app = r#"[{"name":"channel","value":"app"}]"#;
+        insert(1, web, r#"[{"key":"topic","value":"Parkeren"},{"key":"CURRENT_DATETIME","value":"x"}]"#);
+        insert(2, web, "");
+        insert(3, "", "");
+        insert(4, app, r#"[{"key":"route","value":"{\"label\":\"P1\"}"}]"#);
+
+        let sessions = vec![serde_json::json!({
+            "sessionUuid": "s-a", "firstTs": "2026-03-25T09:31:00",
+            "lastTs": "2026-03-25T09:34:00", "interactionCount": 4, "culture": "nl",
+        })];
+        let ctx = serde_json::json!({ "query": "parkeren" });
+        let run = |tags: AiExportTags| -> (serde_json::Value, Vec<serde_json::Value>) {
+            let mut buf: Vec<u8> = Vec::new();
+            write_ai_export(&conn, &sessions, &ctx, None, tags, &mut buf).expect("export");
+            let text = String::from_utf8(buf).unwrap();
+            let mut lines = text.lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap());
+            let head = lines.next().unwrap();
+            let trace = lines.next().unwrap()["chat_trace"].as_array().cloned().unwrap();
+            (head, trace)
+        };
+
+        let (head, trace) = run(AiExportTags::default());
+        assert_eq!(head["tags_included"], serde_json::json!({ "contexts": false, "metadata": false }));
+        assert!(head["legend"].get("contexts").is_none());
+        assert!(trace.iter().all(|t| t.get("contexts").is_none() && t.get("metadata").is_none()));
+
+        let (head, trace) = run(AiExportTags { contexts: true, metadata: true });
+        assert_eq!(head["tags_included"], serde_json::json!({ "contexts": true, "metadata": true }));
+        assert!(head["legend"]["contexts"].is_string());
+        assert!(head["legend"]["metadata"].is_string());
+        // First turn: the whole set, empty values dropped.
+        assert_eq!(trace[0]["contexts"], serde_json::json!({ "channel": "web" }));
+        // Unchanged, and absent: neither is written.
+        assert!(trace[1].get("contexts").is_none());
+        assert!(trace[2].get("contexts").is_none());
+        // Changed: written again, whole.
+        assert_eq!(trace[3]["contexts"], serde_json::json!({ "channel": "app" }));
+        // Metadata per answer, clocks left out, nested values flattened.
+        assert_eq!(trace[0]["metadata"], serde_json::json!({ "topic": "Parkeren" }));
+        assert!(trace[1].get("metadata").is_none());
+        assert_eq!(trace[3]["metadata"], serde_json::json!({ "route.label": "P1" }));
+    }
+
     /// "Matched turns only" has to actually narrow the file, and has to leave
     /// the conversation list alone: the same conversations, each carrying
     /// fewer turns. A scope that dropped conversations would be a different
@@ -15908,12 +16076,12 @@ mod tests {
 
         let whole = {
             let mut buf: Vec<u8> = Vec::new();
-            write_ai_export(&conn, &sessions, &ctx, None, &mut buf).expect("whole");
+            write_ai_export(&conn, &sessions, &ctx, None, AiExportTags::default(), &mut buf).expect("whole");
             String::from_utf8(buf).expect("utf8")
         };
         let narrowed = {
             let mut buf: Vec<u8> = Vec::new();
-            write_ai_export(&conn, &sessions, &ctx, Some("ai_export_matches"), &mut buf)
+            write_ai_export(&conn, &sessions, &ctx, Some("ai_export_matches"), AiExportTags::default(), &mut buf)
                 .expect("narrowed");
             String::from_utf8(buf).expect("utf8")
         };
@@ -15941,10 +16109,10 @@ mod tests {
     #[test]
     fn header_carries_the_constant_fields_and_documents_the_rest() {
         let search_context = serde_json::json!({ "query": "openingstijden", "lowRecogThreshold": 60 });
-        let header = ai_export_header("2026-07-25T10:00:00Z", &search_context, 42, false);
+        let header = ai_export_header("2026-07-25T10:00:00Z", &search_context, 42, false, AiExportTags::default());
 
         assert_eq!(header["record_type"], "export_header");
-        assert_eq!(header["schema_version"], 6);
+        assert_eq!(header["schema_version"], 7);
         // The count is what lets a reader detect a truncated file.
         assert_eq!(header["session_count"], 42);
         assert_eq!(header["search_context"]["query"], "openingstijden");
@@ -15973,7 +16141,7 @@ mod tests {
         // reading one has no way to tell which without being told.
         assert_eq!(header["interaction_scope"], "whole_conversations");
         assert_eq!(
-            ai_export_header("2026-07-25T10:00:00Z", &search_context, 42, true)
+            ai_export_header("2026-07-25T10:00:00Z", &search_context, 42, true, AiExportTags::default())
                 ["interaction_scope"],
             "matched_turns"
         );
