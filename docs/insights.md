@@ -1185,6 +1185,76 @@ The name column absorbs all the slack so the six numeric columns pack together:
 distributed evenly they sit a hand's width apart, and comparing a figure with
 the one two rows down becomes a saccade rather than a glance.
 
+## Compare
+
+"Did variant B need live chat less often than variant A?" Segments compares
+slices on five fixed measures; **Compare** splits the result by one key and
+reads, per slice, the share of its conversations that had an **outcome the user
+names** — with the difference from a baseline slice and whether it is more than
+chance. It exists because the only route before was two Context reads (with and
+without a `meta:` chip) and a division by hand, with nothing to say whether a
+two-point gap was noise.
+
+`get_insight_compare(args, unit, split, outcomes, withKeys)` →
+`conversation_compare` in `lib.rs`; `insCompareTable` and the rest of the
+`insCmp*` block in `index.html`. Its setup is `cm-insights-compare`.
+
+- **Conversations, in both readings.** An A/B variant is assigned to a
+  conversation and "needed live chat" is something a conversation did; counting
+  turns would weight a long conversation as many. The unit is passed through
+  only to keep the scope cache aligned, as Segments does.
+- **A slice is the conversations whose *only* value of the key is that one**
+  (`context_index` / `metadata_index`, per conversation, values folded with
+  `LOWER`, name `COLLATE NOCASE`, as everywhere in Insights). A conversation
+  that carried several values is its own row, **Several values**, and is never
+  compared: counted under both it would put the same escalation on both sides
+  of the comparison. Conversations without the key are **Not set**. Culture is
+  the conversation's culture, one per conversation.
+- **An outcome is a search of its own**, met against `insight_sessions`: its
+  expression and/or pill over the search's date range, with the search's text
+  settings (`compare_outcome_args`). The search's other filters are not
+  repeated — the intersection already carries them. So `meta:"escalation"="livechat"`
+  means "some answer in this conversation carried it", and a text outcome means
+  "some turn said it", whatever turn the search itself matched. Pills are
+  checked against the Conversations bar's list in Rust; at most six outcomes
+  (`INSIGHT_COMPARE_MAX_OUTCOMES`), each one search.
+- **The picker offers** the pills, every metadata and context value (the
+  Conversations tag filter's own lists, `CTX_KINDS`, loaded on first open), and
+  whatever is typed as an expression. Typed text that already looks like a chip
+  goes first so Enter takes it; plain words go last so Enter still takes the
+  value they filtered to. Rows are picked by index (`insCmpPickRows`) so an
+  expression full of quotes never travels through an `onclick`.
+- **Before a key is chosen** the read is `split.kind = "none"`: it returns the
+  key lists the split picker offers (`insight_segment_keys`, read once per
+  payload as Segments does) and every conversation as Not set.
+- **Up to 12 values** (`INSIGHT_COMPARE_VALUES`), the rest folded into a
+  stated line. A comparison of more slices is a distribution, which the Context
+  and Metadata sections draw.
+- **Values are in natural order** (`localeCompare`, numeric), not by size — an
+  A/B table that put B on top because B was larger this week changes shape
+  between weeks. The first value is the baseline until another is chosen
+  ("make baseline", on hover); choosing one is arithmetic on the numbers on
+  screen, never a read, so it is not in `insCmpSig`.
+- **The statistics are in the renderer and pure** (`insCmpStats`): the
+  difference in shares with its unpooled 95% interval, and a two-sided
+  two-proportion z-test on the pooled share (`insNormCdf`, Abramowitz & Stegun
+  7.1.26). **Under five conversations with or without the outcome on either
+  side the test is not run** and the cell says "too few" — the normal
+  approximation does not hold there, and a printed p-value would read as an
+  answer. A difference is bold when p < 0.05, muted otherwise.
+- **The verdicts are sentences** ("B · escalation = livechat: 9.00% against
+  12.00% for A — 3.00 pp lower, unlikely to be chance (p = 0.029)"): a list under
+  the table on screen, and appended to the card note in every export, because a
+  pasted table of percentages without them invites reading every gap as real.
+- **One table object, every rendering**, as Segments: `insCompareTable` returns
+  `{headers, groups, rows, verdicts, base}` in the shape `insTableTsv`,
+  `insReportTableHtml` and the export preview already read. On screen each
+  outcome's name spans its four columns (`groups`); the flat headers repeat it
+  (`escalation = livechat: %`) so a spreadsheet column still says what it is.
+- **The table is built from the outcomes it was read with** (`cmp.outcomes`),
+  not the chips on screen, so an outcome added while a read is out never labels
+  numbers that were not counted for it.
+
 ## The chooser
 
 Opening Insights used to fire every aggregate at once. On a wide search that is

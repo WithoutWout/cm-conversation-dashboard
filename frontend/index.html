@@ -11099,6 +11099,49 @@
         color: var(--accent);
         border-color: var(--accent);
       }
+      /* Compare: an outcome's name spans its four columns, so a second
+         outcome does not read as more columns of the first. */
+      table.ins-cmp-table thead th.ins-cmp-group {
+        text-align: center;
+        border-bottom: 1px solid var(--border);
+      }
+      table.ins-cmp-table td.ins-cmp-sig {
+        color: var(--text);
+        font-weight: 700;
+      }
+      table.ins-cmp-table td.ins-cmp-ns {
+        color: var(--muted);
+      }
+      button.ins-cmp-base {
+        background: none;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 0.6rem;
+        margin-left: 8px;
+        padding: 0 4px;
+        opacity: 0;
+      }
+      tr.ins-table-value:hover button.ins-cmp-base,
+      button.ins-cmp-base:focus-visible {
+        opacity: 1;
+        border-color: var(--border);
+      }
+      button.ins-cmp-base:hover {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      .ins-cmp-verdicts {
+        margin: 10px 0 0;
+        padding-left: 18px;
+        color: var(--muted);
+        font-size: 0.72rem;
+        line-height: 1.6;
+      }
+      .ins-cmp-verdicts li.sig {
+        color: var(--text);
+      }
       .ins-seg-ghost {
         color: var(--muted);
         font-size: 0.64rem;
@@ -15246,6 +15289,8 @@
             invoke("get_insight_tag_values", { args, unit, kind, name }),
           getInsightSegments: (args, unit, breakdowns, withKeys, totalOnly) =>
             invoke("get_insight_segments", { args, unit, breakdowns, withKeys, totalOnly: !!totalOnly }),
+          getInsightCompare: (args, unit, split, outcomes, withKeys) =>
+            invoke("get_insight_compare", { args, unit, split, outcomes, withKeys }),
           getConversationInsights: (args, unit, sections) =>
             invoke("get_conversation_insights", { args, unit, sections }),
           // Frees the resolved result set the Insights temp tables hold. Called
@@ -27223,6 +27268,7 @@
         { key: "cm-insights-export-options" },
         { key: "cm-insights-chart-types" },
         { key: "cm-insights-segments" },
+        { key: "cm-insights-compare" },
         { key: "cm-insights-segment-layout" },
         { key: "cm-insights-segment-presets" },
         { key: "cm-insights-segment-total-only" },
@@ -34597,6 +34643,13 @@
           ],
         },
         {
+          key: "compare",
+          name: "Compare",
+          blurb:
+            "Split this result by one key — an A/B variant, a channel — and see how often each slice had an outcome you name, and whether the difference is more than chance.",
+          cost: "medium",
+        },
+        {
           key: "segments",
           name: "Segments",
           blurb:
@@ -34627,6 +34680,7 @@
           content: true,
           context: false,
           metadata: false,
+          compare: false,
           segments: false,
         }
         try {
@@ -35482,6 +35536,28 @@
             table: segTable,
           })
         }
+        // The Compare table, once a key is chosen. Built from the outcomes it
+        // was *read* with, so a chip added while the read is out never labels
+        // numbers that were not counted for it.
+        const cmp = d.compare
+        if (cmp && cmp.split && (cmp.rows || []).length) {
+          const cmpTable = insCompareTable(cmp, cmp.outcomes || [], insCmp.base, insCmpSplitLabel(cmp.split))
+          cards.push({
+            section: "Compare",
+            id: "compare",
+            title: insT("Compare by {key}", { key: insCmpSplitLabel(cmp.split) }),
+            // The verdicts ride in the note, which every export carries: a
+            // pasted table of percentages without them invites reading every
+            // difference as real.
+            note:
+              insT(INS_COMPARE_NOTE) +
+              (cmpTable.verdicts.length ? " " + cmpTable.verdicts.map((v) => v.text).join(" · ") : ""),
+            // On screen the verdicts are a list under the table instead.
+            screenNote: insT(INS_COMPARE_NOTE),
+            table: cmpTable,
+            compare: true,
+          })
+        }
         return cards
       }
 
@@ -36225,6 +36301,7 @@
           insRenderBody()
           insEnsureTagValues()
           insEnsureSegments()
+          insEnsureCompare()
           return
         }
 
@@ -36314,6 +36391,7 @@
           // set, for the same reason: it is a separate cost and it draws below
           // every chart above it.
           insEnsureSegments()
+          insEnsureCompare()
         } catch (e) {
           if (mySeq !== insLoadSeq) return
           insSetRefreshing(false)
@@ -36374,6 +36452,11 @@
         // turning it on costs one read and nothing already drawn is touched.
         if (key === "segments") {
           insEnsureSegments()
+          insRenderBody()
+          return
+        }
+        if (key === "compare") {
+          insEnsureCompare()
           insRenderBody()
           return
         }
@@ -36626,10 +36709,13 @@
         if (insSections.segments && !sections.some((s) => s.name === "Segments")) {
           sections.push({ name: "Segments", cards: [] })
         }
+        if (insSections.compare && !sections.some((s) => s.name === "Compare")) {
+          sections.push({ name: "Compare", cards: [] })
+        }
         // …in the order the dashboard reads in, not the order they were added.
         // Segments comes last on purpose: it is a full-width table, and above
         // the charts it would push every one of them below the fold.
-        const order = ["Volume", "Quality", "Context", "Metadata", "Content", "Segments"]
+        const order = ["Volume", "Quality", "Context", "Metadata", "Content", "Compare", "Segments"]
         sections.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name))
         for (const section of sections) {
           const key = section.name.toLowerCase()
@@ -36637,16 +36723,19 @@
           const tag = tagSections.find((t) => t[0] === section.name)
           if (tag) html += insTagKeyBar(tag[1], tag[2], tag[3])
           const seg = section.name === "Segments"
+          const cmpSec = section.name === "Compare"
           if (seg) html += insSegKeyBar() + insSegPresetBar()
-          html += `<div class="ins-grid${seg ? " ins-grid-wide" : ""}">${section.cards
+          if (cmpSec) html += insCmpBar()
+          html += `<div class="ins-grid${seg || cmpSec ? " ins-grid-wide" : ""}">${section.cards
             .map((c) => insCardHtml(c))
             .join("")}</div>`
           if (tag && !section.cards.length) html += insTagPendingHtml(tag)
           if (seg && !section.cards.length) html += insSegPendingHtml()
+          if (cmpSec && !section.cards.length) html += insCmpPendingHtml()
           // A section just switched on has its heading before it has its
           // charts. Saying so is the difference between "reading" and "this
           // section is empty", which look identical.
-          if (!tag && !seg && !section.cards.length) {
+          if (!tag && !seg && !cmpSec && !section.cards.length) {
             html +=
               insAdding === key
                 ? `<div class="ins-tag-pending"><span class="mini-spinner"></span>
@@ -36700,6 +36789,15 @@
         // and its tick marks are lost.
         if (insKeyPopKind === "segments") {
           const btn = document.getElementById("insSegKeyBtn")
+          if (btn) btn.classList.add("open")
+          insRenderKeyPicker()
+        }
+        // The Compare pickers' anchors are in this body too; a read finishing
+        // while one is open re-renders it here.
+        if (insKeyPopKind === "compareSplit" || insKeyPopKind === "compareOutcome") {
+          const btn = document.getElementById(
+            insKeyPopKind === "compareSplit" ? "insCmpSplitBtn" : "insCmpOutcomeBtn",
+          )
           if (btn) btn.classList.add("open")
           insRenderKeyPicker()
         }
@@ -38169,6 +38267,564 @@
         return `<div class="ins-tag-pending">Nothing to compare in this result.</div>`
       }
 
+      // ── Compare ──────────────────────────────────────────────────────
+      //
+      // The result split by one key — an A/B variant, a channel, a culture —
+      // and per slice the share of its conversations that had an outcome the
+      // user names: a metadata or context value, a pill, or any expression the
+      // search bar takes. With the difference from a baseline slice and
+      // whether it is more than chance. See docs/insights.md → "Compare".
+
+      /// The pills an outcome can be, named as the Conversations bar names them.
+      const INS_CMP_PILLS = [
+        { filter: "neg_feedback", label: "Thumbs down" },
+        { filter: "pos_feedback", label: "Thumbs up" },
+        { filter: "any_feedback", label: "Any feedback" },
+        { filter: "zero_recog", label: "Zero recognition" },
+        { filter: "low_recog", label: "Low recognition" },
+        { filter: "genai", label: "GenAI answer" },
+      ]
+      /// Each outcome is a search of its own; the backend refuses more.
+      const INS_CMP_MAX_OUTCOMES = 6
+
+      /// What an outcome is called in the table. A tag chip reads as
+      /// `escalation = livechat`; anything else as the expression typed.
+      function insCmpOutcomeName(o) {
+        const pill = INS_CMP_PILLS.find((p) => p.filter === o.filter)
+        const q = String(o.query || "").trim()
+        let named = q
+        // `meta:"escalation"="livechat"` splits on its quotes into five parts.
+        // Split rather than a regex holding a quote — see `insQuoted`.
+        const parts = q.split('"')
+        if (
+          parts.length === 5 &&
+          parts[2] === "=" &&
+          parts[4] === "" &&
+          (parts[0] === "meta:" || parts[0] === "ctx:")
+        ) {
+          named = parts[1] + " = " + (parts[3] === "*" ? "any value" : parts[3])
+        }
+        if (pill && named) return pill.label + " · " + named
+        return pill ? pill.label : named
+      }
+
+      /// The stored setup, read field by field: a file from an older build or
+      /// edited by hand cannot introduce an unknown kind, pill or duplicate.
+      function insCmpLoad(raw) {
+        const out = { split: null, outcomes: [], base: "" }
+        if (!raw || typeof raw !== "object") return out
+        const s = raw.split
+        if (s && typeof s === "object") {
+          if (s.kind === "culture") out.split = { kind: "culture", name: "" }
+          else if ((s.kind === "context" || s.kind === "metadata") && typeof s.name === "string" && s.name)
+            out.split = { kind: s.kind, name: s.name }
+        }
+        for (const o of Array.isArray(raw.outcomes) ? raw.outcomes : []) {
+          if (!o || typeof o !== "object") continue
+          const query = typeof o.query === "string" ? o.query.trim() : ""
+          const filter = INS_CMP_PILLS.some((p) => p.filter === o.filter) ? o.filter : ""
+          if (!query && !filter) continue
+          if (out.outcomes.some((x) => x.query === query && x.filter === filter)) continue
+          out.outcomes.push({ query, filter, label: insCmpOutcomeName({ query, filter }) })
+          if (out.outcomes.length >= INS_CMP_MAX_OUTCOMES) break
+        }
+        if (typeof raw.base === "string") out.base = raw.base
+        return out
+      }
+
+      let insCmp = (() => {
+        try {
+          return insCmpLoad(JSON.parse(localStorage.getItem("cm-insights-compare") || "null"))
+        } catch (e) {
+          return insCmpLoad(null)
+        }
+      })()
+
+      function insSaveCmp() {
+        try {
+          localStorage.setItem("cm-insights-compare", JSON.stringify(insCmp))
+        } catch (e) {
+          /* a full or disabled store is not a reason to refuse the choice */
+        }
+      }
+
+      /// What the table on screen was read with. The baseline is not in it:
+      /// choosing one is arithmetic on numbers already here, not a read.
+      function insCmpSig() {
+        return JSON.stringify([insCmp.split, insCmp.outcomes.map((o) => [o.query, o.filter])])
+      }
+
+      function insCmpSplitLabel(split) {
+        if (!split) return ""
+        if (split.kind === "culture") return insT("Culture")
+        return split.name
+      }
+
+      /// The standard normal CDF — Abramowitz & Stegun 7.1.26, error < 1.5e-7.
+      function insNormCdf(z) {
+        const x = Math.abs(z) / Math.SQRT2
+        const t = 1 / (1 + 0.3275911 * x)
+        const y =
+          1 -
+          ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+            t *
+            Math.exp(-x * x)
+        return z >= 0 ? (1 + y) / 2 : (1 - y) / 2
+      }
+
+      /// One slice against the baseline: `x` of `n` conversations had the
+      /// outcome. The difference in shares with its 95% interval, and the
+      /// two-sided two-proportion z-test. `testable` is false when either side
+      /// has fewer than five conversations with or without the outcome — the
+      /// normal approximation the test rests on does not hold there, and a
+      /// p-value printed anyway would look like an answer.
+      function insCmpStats(x0, n0, x1, n1) {
+        if (!n0 || !n1) return null
+        const p0 = x0 / n0
+        const p1 = x1 / n1
+        const diff = p1 - p0
+        const se = Math.sqrt((p0 * (1 - p0)) / n0 + (p1 * (1 - p1)) / n1)
+        const pool = (x0 + x1) / (n0 + n1)
+        const sePool = Math.sqrt(pool * (1 - pool) * (1 / n0 + 1 / n1))
+        const p = sePool > 0 ? 2 * (1 - insNormCdf(Math.abs(diff) / sePool)) : 1
+        const testable = Math.min(x0, n0 - x0, x1, n1 - x1) >= 5
+        return {
+          p0,
+          p1,
+          diff,
+          lo: diff - 1.96 * se,
+          hi: diff + 1.96 * se,
+          p: Math.min(1, Math.max(0, p)),
+          testable,
+          significant: testable && p < 0.05,
+        }
+      }
+
+      /// A difference in percentage points, signed, two decimals.
+      function insCmpPp(v) {
+        const n = Math.round(v * 10000) / 100
+        const sign = n > 0 ? "+" : n < 0 ? "−" : ""
+        return sign + insDec(Math.abs(n).toFixed(2)) + " pp"
+      }
+
+      function insCmpP(p) {
+        return p < 0.001 ? "< " + insDec("0.001") : insDec(p.toFixed(3))
+      }
+
+      /// The Compare table as the one object every rendering reads — the
+      /// screen, TSV, CSV, Markdown and the mail report — as Segments does.
+      ///
+      /// Value rows are in natural order (A before B, 2 before 10), not by
+      /// size: an A/B table read with B on top because B was larger this week
+      /// is a table that changes shape between weeks.
+      function insCompareTable(cmp, outcomes, baseLabel, splitLabel) {
+        if (!cmp || !cmp.total) return null
+        const values = [...(cmp.rows || [])].sort((a, b) =>
+          String(a.label).localeCompare(String(b.label), undefined, { numeric: true, sensitivity: "base" }),
+        )
+        const base = values.find((r) => r.label === baseLabel) || values[0] || null
+        const headers = [splitLabel || insT("Slice"), insT("Conversations")]
+        const groups = []
+        for (const o of outcomes) {
+          groups.push({ label: o.label, span: 4 })
+          headers.push(
+            o.label,
+            o.label + ": %",
+            o.label + ": " + insT("vs {b}", { b: base ? base.label : "" }),
+            o.label + ": p",
+          )
+        }
+        const verdicts = []
+        const line = (kind, label, row, compare) => {
+          const cells = [insNum(row.conversations)]
+          const data = [String(row.conversations)]
+          const sig = []
+          outcomes.forEach((o, i) => {
+            const x = (row.hits || [])[i] || 0
+            const share = row.conversations ? x / row.conversations : null
+            cells.push(insNum(x), share == null ? "—" : insSegPct(share * 100))
+            data.push(String(x), share == null ? "" : (share * 100).toFixed(2))
+            if (!compare || !base) {
+              cells.push("", "")
+              data.push("", "")
+              sig.push(null)
+              return
+            }
+            if (row === base) {
+              cells.push(insT("baseline"), "")
+              data.push("", "")
+              sig.push(null)
+              return
+            }
+            const s = insCmpStats((base.hits || [])[i] || 0, base.conversations, x, row.conversations)
+            if (!s) {
+              cells.push("—", "")
+              data.push("", "")
+              sig.push(null)
+              return
+            }
+            cells.push(
+              insCmpPp(s.diff) + " (" + insCmpPp(s.lo).replace(" pp", "") + " " + insT("to") + " " + insCmpPp(s.hi) + ")",
+              s.testable ? insCmpP(s.p) : insT("too few"),
+            )
+            data.push((s.diff * 100).toFixed(2), s.testable ? s.p.toFixed(4) : "")
+            sig.push(s.significant)
+            const dir = s.diff > 0 ? insT("higher") : s.diff < 0 ? insT("lower") : insT("the same")
+            verdicts.push({
+              significant: s.significant,
+              text:
+                row.label + " · " + o.label + ": " + insSegPct(s.p1 * 100) + " " + insT("against") + " " +
+                insSegPct(s.p0 * 100) + " " + insT("for") + " " + base.label + " — " +
+                (s.diff ? insCmpPp(Math.abs(s.diff)).replace("+", "") + " " + dir : dir) + ", " +
+                (!s.testable
+                  ? insT("too few conversations to tell")
+                  : s.significant
+                  ? insT("unlikely to be chance") + " (p = " + insCmpP(s.p) + ")"
+                  : insT("could be chance") + " (p = " + insCmpP(s.p) + ")"),
+            })
+          })
+          return { kind, label, cells, data, sig, isBase: compare && row === base, canBase: compare, at: 0 }
+        }
+        const rows = [line("total", insT("Total"), cmp.total, false)]
+        for (const r of values) rows.push(line("value", r.label, r, true))
+        if (cmp.mixed && cmp.mixed.conversations)
+          rows.push(line("value", insT("Several values"), cmp.mixed, false))
+        if (cmp.notSet && cmp.notSet.conversations)
+          rows.push(line("value", insT("Not set"), cmp.notSet, false))
+        if (cmp.foldedValues) {
+          rows.push({
+            kind: "head",
+            label: insT("{n} not shown", { n: insPlural(cmp.foldedValues, "more values") }),
+            note: insPlural(cmp.foldedConversations, "conversations"),
+            cells: [],
+            data: [],
+          })
+        }
+        rows.forEach((r, at) => (r.at = at))
+        return { headers, groups, rows, verdicts, base: base ? base.label : "" }
+      }
+
+      const INS_COMPARE_NOTE =
+        "Conversations, in both readings. Each row is the conversations whose only value of the key is that one; " +
+        "a conversation that carried several is under Several values, never on both sides. " +
+        "% is the share of the row's conversations that had the outcome anywhere in the conversation. " +
+        "The difference from the baseline is in percentage points with its 95% interval; " +
+        "p is a two-proportion z-test — under 0.05 the difference is unlikely to be chance."
+
+      /// The table on screen: one header row naming each outcome over its four
+      /// columns, so a second outcome does not read as more of the first.
+      function insCompareTableHtml(table) {
+        if (!table) return ""
+        let html = `<div class="ins-table-wrap"><table class="ins-table ins-cmp-table"><thead><tr>
+          <th rowspan="2">${esc(table.headers[0])}</th><th rowspan="2">${esc(table.headers[1])}</th>${table.groups
+          .map((g) => `<th colspan="${g.span}" class="ins-cmp-group">${esc(g.label)}</th>`)
+          .join("")}</tr><tr>${table.groups
+          .map(
+            () =>
+              `<th>${esc(insT("Had it"))}</th><th>%</th><th>${esc(
+                insT("vs {b}", { b: table.base }),
+              )}</th><th>p</th>`,
+          )
+          .join("")}</tr></thead><tbody>`
+        for (const r of table.rows) {
+          if (r.kind === "head") {
+            html += `<tr class="ins-table-head"><td colspan="${table.headers.length}">${esc(r.label)}${
+              r.note ? `<em>${esc(r.note)}</em>` : ""
+            }</td></tr>`
+            continue
+          }
+          const baseBtn =
+            r.canBase && !r.isBase
+              ? `<button class="ins-cmp-base" onclick="insCmpSetBase('${insQuoted(r.label)}')"
+                   title="Compare every other row against this one">make baseline</button>`
+              : r.isBase
+              ? `<em class="ins-seg-flag">baseline</em>`
+              : ""
+          html += `<tr class="ins-table-${esc(r.kind)}"><th scope="row" title="${esc(r.label)}">${esc(
+            r.label,
+          )}${baseBtn}</th>${r.cells
+            .map((c, i) => {
+              // Columns 4, 8, … are each outcome's difference: bold when the
+              // test says it is real, quiet when it could be chance.
+              const o = i >= 1 ? Math.floor((i - 1) / 4) : -1
+              const isDiff = i >= 1 && (i - 1) % 4 === 2
+              const s = o >= 0 && r.sig ? r.sig[o] : null
+              const cls = isDiff && s === true ? "ins-cmp-sig" : isDiff && s === false ? "ins-cmp-ns" : ""
+              return `<td${cls ? ` class="${cls}"` : ""}>${esc(c)}</td>`
+            })
+            .join("")}</tr>`
+        }
+        html += `</tbody></table></div>`
+        if (table.verdicts.length) {
+          html += `<ul class="ins-cmp-verdicts">${table.verdicts
+            .map((v) => `<li class="${v.significant ? "sig" : ""}">${esc(v.text)}</li>`)
+            .join("")}</ul>`
+        }
+        return html
+      }
+
+      /// The bar above the table: what it is split by, and the outcomes.
+      function insCmpBar() {
+        const cmp = insData && insData.compare
+        const chips = insCmp.outcomes
+          .map(
+            (o, i) => `<span class="ins-segchip">${esc(o.label)}
+              <button onclick="insCmpRemoveOutcome(${i})" title="Remove this outcome">&#10005;</button></span>`,
+          )
+          .join("")
+        return `<div class="ins-keybar">
+          <button class="ins-keypick" id="insCmpSplitBtn"
+            onclick="insOpenKeyPicker('compareSplit', this)"
+            title="The key whose values become the rows — an A/B variant, a channel, a culture">
+            <span class="ins-keypick-name">${
+              insCmp.split ? "Split by " + esc(insCmpSplitLabel(insCmp.split)) : "Choose what to split by"
+            }</span>
+            <span class="ins-keypick-caret">&#9662;</span>
+          </button>
+          ${chips}
+          ${
+            insCmp.outcomes.length < INS_CMP_MAX_OUTCOMES
+              ? `<button class="ins-keypick" id="insCmpOutcomeBtn"
+                  onclick="insOpenKeyPicker('compareOutcome', this)"
+                  title="What to count in each row — a metadata or context value, a feedback or recognition filter, or any search expression">
+                  <span class="ins-keypick-name">Add an outcome</span>
+                  <span class="ins-keypick-caret">&#9662;</span>
+                </button>`
+              : ""
+          }
+          ${
+            insData && insData.comparePending && cmp
+              ? `<span class="ins-keybar-note"><span class="mini-spinner"></span> Reading…
+                 <button class="ins-act" onclick="insCmpCancelRead()">Cancel</button></span>`
+              : `<span class="ins-keybar-note">Counts conversations, in both readings</span>`
+          }
+        </div>`
+      }
+
+      function insCmpPendingHtml() {
+        const d = insData
+        if (d && d.compareError) {
+          return `<div class="ins-tag-pending">Could not read the comparison. ${esc(d.compareError)}</div>`
+        }
+        if (!d || d.comparePending || !d.compare) {
+          return `<div class="ins-tag-pending"><span class="mini-spinner"></span>
+            Reading the comparison… <button class="ins-act" onclick="insCmpCancelRead()">Cancel</button></div>`
+        }
+        if (!insCmp.split) {
+          return `<div class="ins-tag-pending">Choose what to split by — an A/B variant, a channel —
+            then add the outcomes to count in each slice, such as a metadata value like
+            <code>escalation = livechat</code> or Thumbs down.</div>`
+        }
+        if (!(d.compare.rows || []).length) {
+          return `<div class="ins-tag-pending">No conversation in this result sets
+            ${esc(insCmpSplitLabel(insCmp.split))}.</div>`
+        }
+        return `<div class="ins-tag-pending">Nothing to compare in this result.</div>`
+      }
+
+      /// Read the table if what is on screen is not the answer to the setup.
+      function insEnsureCompare() {
+        const d = insData
+        if (!d || !insSections.compare || d.comparePending) return
+        if (d.compare && d.compareSig === insCmpSig()) return
+        insLoadCompare(d, insLoadSeq)
+      }
+
+      function insCmpCancelRead() {
+        const d = insData
+        if (!d || !d.comparePending) return
+        insStopRead()
+        d.comparePending = false
+        insRenderBody()
+      }
+
+      async function insLoadCompare(d, seq) {
+        const sig = insCmpSig()
+        const split = insCmp.split || { kind: "none", name: "" }
+        const outcomes = insCmp.outcomes.map((o) => ({ ...o }))
+        // The key lists describe the result set, not the setup: read once.
+        const withKeys = !(d.compare && d.compare.keysLoaded)
+        d.comparePending = true
+        try {
+          const cmp = await window.backend.getInsightCompare(
+            insArgs,
+            insUnit,
+            split,
+            outcomes.map((o) => ({ query: o.query || null, filter: o.filter || null })),
+            withKeys,
+          )
+          if (seq !== insLoadSeq || insData !== d) return
+          if (cmp) {
+            if (!withKeys && d.compare) {
+              cmp.contextKeys = d.compare.contextKeys
+              cmp.metadataKeys = d.compare.metadataKeys
+            }
+            cmp.keysLoaded = true
+            cmp.split = insCmp.split
+            cmp.outcomes = outcomes
+            d.compare = cmp
+            d.compareSig = sig
+            d.compareError = null
+          }
+        } catch (e) {
+          if (seq !== insLoadSeq || insData !== d) return
+          d.compareError = String(e)
+        }
+        d.comparePending = false
+        insRenderBody()
+      }
+
+      function insCmpChanged() {
+        insSaveCmp()
+        insEnsureCompare()
+        insRenderBody()
+      }
+
+      function insCmpSetSplit(kind, name) {
+        insCmp.split = kind === "culture" ? { kind, name: "" } : { kind, name }
+        insCmp.base = ""
+        insCloseKeyPicker()
+        insCmpChanged()
+      }
+
+      function insCmpSetBase(label) {
+        insCmp.base = label
+        insSaveCmp()
+        insRenderBody()
+      }
+
+      function insCmpRemoveOutcome(i) {
+        insCmp.outcomes.splice(i, 1)
+        insCmpChanged()
+      }
+
+      function insCmpAddOutcome(o) {
+        const query = String(o.query || "").trim()
+        const filter = o.filter || ""
+        if (!query && !filter) return
+        insCloseKeyPicker()
+        if (insCmp.outcomes.some((x) => x.query === query && x.filter === filter)) return
+        if (insCmp.outcomes.length >= INS_CMP_MAX_OUTCOMES) return
+        insCmp.outcomes.push({ query, filter, label: insCmpOutcomeName({ query, filter }) })
+        insCmpChanged()
+      }
+
+      /// The rows the outcome picker is showing, so a click names one by index
+      /// rather than carrying an expression full of quotes through `onclick`.
+      let insCmpPickRows = []
+
+      function insCmpPick(i) {
+        const r = insCmpPickRows[i]
+        if (r) insCmpAddOutcome(r)
+      }
+
+      /// The split picker: every key this result has, one list, single choice.
+      function insRenderCompareSplitPicker() {
+        const cmp = (insData && insData.compare) || {}
+        const q = (document.getElementById("insKeyPopSearch").value || "").trim().toLowerCase()
+        const list = document.getElementById("insKeyPopList")
+        const matches = (label) => !q || label.toLowerCase().includes(q)
+        const cur = insCmp.split
+        const row = (kind, name, label, note) =>
+          `<button class="ins-keyrow${
+            cur && cur.kind === kind && cur.name === name ? " active" : ""
+          }" onclick="insCmpSetSplit('${esc(kind)}', '${insQuoted(name)}')">
+            <span class="ins-keyrow-name">${esc(label)}</span><em>${esc(note)}</em></button>`
+        let html = ""
+        if (matches("culture")) html += `<div class="ins-keypop-group">Culture</div>` + row("culture", "", "Culture", "the conversation's language")
+        for (const [kind, label, keys] of [
+          ["context", "Context", cmp.contextKeys],
+          ["metadata", "Metadata", cmp.metadataKeys],
+        ]) {
+          const shown = (keys || []).filter((k) => matches(k.name) && !(kind === "metadata" && insMetaHidden(k.name)))
+          if (!shown.length) continue
+          html += `<div class="ins-keypop-group">${esc(label)}</div>`
+          html += shown
+            .map((k) =>
+              row(kind, k.name, k.name, insNum(k.sessions) + " conversations · " + insPlural(k.distinctValues, "values")),
+            )
+            .join("")
+        }
+        list.innerHTML =
+          html ||
+          (cmp.keysLoaded
+            ? `<div class="ins-keypop-empty">No key matches &ldquo;${esc(q)}&rdquo;.</div>`
+            : `<div class="ins-keypop-empty"><span class="mini-spinner"></span> Reading which keys this result has…</div>`)
+      }
+
+      /// The outcome picker: the pills, then every metadata and context value,
+      /// and whatever is typed as a search expression of its own.
+      function insRenderCompareOutcomePicker() {
+        const raw = (document.getElementById("insKeyPopSearch").value || "").trim()
+        const q = raw.toLowerCase()
+        const list = document.getElementById("insKeyPopList")
+        const matches = (label) => !q || label.toLowerCase().includes(q)
+        const rows = []
+        const groups = []
+        const pills = INS_CMP_PILLS.filter((p) => matches(p.label))
+        if (pills.length) groups.push(["Filters", pills.map((p) => ({ filter: p.filter, query: "", label: p.label, note: "" }))])
+        const tagQ = (v) => '"' + String(v).split('"').join("") + '"'
+        for (const [kind, label, prefix] of [
+          ["metadata", "Metadata", "meta:"],
+          ["context", "Context", "ctx:"],
+        ]) {
+          const opts = (CTX_KINDS[kind].options() || []).filter(
+            (o) => !(kind === "metadata" && insMetaHidden(o.name)) && matches(o.name + " = " + o.value),
+          )
+          if (!opts.length) continue
+          groups.push([
+            label,
+            opts.slice(0, 80).map((o) => ({
+              filter: "",
+              query: prefix + tagQ(o.name) + "=" + tagQ(o.value),
+              label: o.name + " = " + (o.value === "" ? "(empty)" : o.value),
+              note: o.count != null ? insNum(o.count) + " conversations, all dates" : "",
+            })),
+          ])
+        }
+        // Typed text that is already a chip (`meta:"k"="v"`, `entity:x`, an
+        // id) goes first, so Enter takes it; plain words go last, so Enter
+        // still takes the value they filtered to.
+        const expr = raw
+          ? [{ filter: "", query: raw, label: "Search: " + raw, note: "any expression the Conversations bar takes" }]
+          : []
+        const looksLikeChip = /^(meta|ctx|entity):|^(qa|dn)-\d/i.test(raw) || raw.includes(" AND ") || raw.includes(" OR ")
+        if (expr.length && looksLikeChip) groups.unshift(["Expression", expr])
+        else if (expr.length) groups.push(["Expression", expr])
+        let html = ""
+        for (const [label, items] of groups) {
+          html += `<div class="ins-keypop-group">${esc(label)}</div>`
+          for (const it of items) {
+            const i = rows.push(it) - 1
+            html += `<button class="ins-keyrow" onclick="insCmpPick(${i})">
+              <span class="ins-keyrow-name">${esc(it.label)}</span><em>${esc(it.note)}</em></button>`
+          }
+        }
+        insCmpPickRows = rows
+        list.innerHTML =
+          html ||
+          `<div class="ins-keypop-empty">Type a search expression, such as
+            <code>meta:"escalation"="livechat"</code>.</div>`
+      }
+
+      /// The tag values the outcome picker offers are the Conversations
+      /// filter's own lists — loaded on first use, as the filter popover does.
+      async function insCmpEnsureTagOptions() {
+        let changed = false
+        for (const kind of ["metadata", "context"]) {
+          const k = CTX_KINDS[kind]
+          if (k.loaded()) continue
+          try {
+            k.setOptions((await k.load()) || [])
+            k.setLoaded(true)
+            changed = true
+          } catch (e) {
+            /* the picker still takes pills and typed expressions */
+          }
+        }
+        if (changed && insKeyPopKind === "compareOutcome") insRenderKeyPicker()
+      }
+
       /// What sits above the table: the state of the arrangement, and — while
       /// editing — the lines that cannot be dragged into existence.
       ///
@@ -38248,7 +38904,9 @@
       }
 
       function insCardHtml(card) {
-        const body = card.table
+        const body = card.compare
+          ? insCompareTableHtml(card.table)
+          : card.table
           ? insSegEditBar(card.table) + insSegmentTableHtml(card.table, insSegEditing)
           : `<div class="ins-chart">${
               insRenderChart(card.spec, INS_THEME_SCREEN).svg
@@ -38257,11 +38915,11 @@
           <div class="ins-card-head">
             <div class="ins-card-titles">
               <h5>${esc(card.title)}</h5>
-              ${card.note ? `<p>${esc(card.note)}</p>` : ""}
+              ${card.screenNote || card.note ? `<p>${esc(card.screenNote || card.note)}</p>` : ""}
             </div>
             <div class="ins-card-actions">
               ${
-                card.table
+                card.table && !card.compare
                   ? `<button class="ins-act${insSegEditing ? " on" : ""}"
                        onclick="insSegSetEditing(${!insSegEditing})"
                        title="Reorder, rename and remove the lines of this table">
@@ -38352,6 +39010,9 @@
         clearTimeout(insKeyPopTimer)
         pop.classList.remove("leaving")
         search.value = ""
+        search.placeholder =
+          kind === "compareOutcome" ? "Filter, or type a search expression…" : "Filter keys…"
+        if (kind === "compareOutcome") insCmpEnsureTagOptions()
         insRenderKeyPicker()
         // Shown before it is measured, and placed before the frame ends, so
         // the intermediate position is never painted.
@@ -38424,6 +39085,14 @@
         if (!d) return
         if (kind === "segments") {
           insRenderSegmentPicker()
+          return
+        }
+        if (kind === "compareSplit") {
+          insRenderCompareSplitPicker()
+          return
+        }
+        if (kind === "compareOutcome") {
+          insRenderCompareOutcomePicker()
           return
         }
         const groups = (

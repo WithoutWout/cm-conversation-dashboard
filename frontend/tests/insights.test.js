@@ -63,6 +63,11 @@ const EXPORTS = [
   "insSearchSummary",
   "INS_SECTIONS",
   "INS_READ_SECTIONS",
+  "insNormCdf",
+  "insCmpStats",
+  "insCompareTable",
+  "insCmpLoad",
+  "insCmpOutcomeName",
   "insTimeSeries",
   "insSetDisplayZone",
   "insZone",
@@ -115,6 +120,11 @@ const EXPORTS = [
   "INS_LABEL_DEFAULTS",
 ]
 const {
+  insNormCdf,
+  insCmpStats,
+  insCompareTable,
+  insCmpLoad,
+  insCmpOutcomeName,
   INS_THEME_SCREEN,
   INS_THEME_EXPORT,
   insRenderChart,
@@ -694,6 +704,7 @@ test("the chooser and the cards agree on what a section is", () => {
     "context",
     "metadata",
     "content",
+    "compare",
     "segments",
   ])
   const drawn = [...new Set(insBuildCards(CONVS, INS_THEME_SCREEN).map((c) => c.section))]
@@ -2213,6 +2224,102 @@ test("caption parts can each be left out", () => {
   const lines = insCaptionLines(card, CONVS, {}, "Europe/Amsterdam", onlyZone)
   assert.strictEqual(lines.length, 1)
   assert.match(lines[0].text, /^Amsterdam time \(UTC\+[12](\/\+2)?\)$/)
+})
+
+
+// ── Compare ──────────────────────────────────────────────────────────────
+// An A/B table is read for one thing — is B's share different from A's, and
+// is that more than chance — so the arithmetic is what is pinned.
+
+test("the normal CDF is right where the 95% interval reads it", () => {
+  assert.ok(Math.abs(insNormCdf(1.96) - 0.975) < 1e-4)
+  assert.ok(Math.abs(insNormCdf(0) - 0.5) < 1e-7)
+  assert.ok(Math.abs(insNormCdf(-1.96) - 0.025) < 1e-4)
+})
+
+test("two shares are compared with a two-proportion z-test", () => {
+  // 120 of 1,000 against 90 of 1,000: z = 2.19, p = 0.029.
+  const s = insCmpStats(120, 1000, 90, 1000)
+  assert.ok(Math.abs(s.diff + 0.03) < 1e-12)
+  assert.ok(Math.abs(s.p - 0.0287) < 0.0005, "p = " + s.p)
+  assert.ok(s.testable && s.significant)
+  assert.ok(s.lo < s.diff && s.diff < s.hi && s.hi < 0, "the interval excludes zero")
+  // The same shares on a tenth of the conversations are not a finding.
+  const small = insCmpStats(12, 100, 9, 100)
+  assert.ok(small.testable && !small.significant)
+  // Under five on either side, the test does not apply and says so.
+  assert.strictEqual(insCmpStats(2, 10, 1, 10).testable, false)
+  // Identical shares — including both zero — are no difference at all.
+  assert.strictEqual(insCmpStats(0, 50, 0, 80).p, 1)
+  assert.strictEqual(insCmpStats(1, 0, 1, 10), null)
+})
+
+test("the Compare table orders values naturally and compares to the baseline", () => {
+  const cmp = {
+    total: { conversations: 2120, hits: [214] },
+    rows: [
+      { label: "B", conversations: 1000, hits: [90] },
+      { label: "A", conversations: 1000, hits: [120] },
+    ],
+    mixed: { conversations: 20, hits: [3] },
+    notSet: { conversations: 100, hits: [1] },
+    foldedValues: 0,
+    foldedConversations: 0,
+  }
+  const outcomes = [{ query: 'meta:"escalation"="livechat"', filter: "", label: "escalation = livechat" }]
+  const t = insCompareTable(cmp, outcomes, "", "abVariant")
+  assert.deepStrictEqual(
+    t.rows.map((r) => r.label),
+    ["Total", "A", "B", "Several values", "Not set"],
+  )
+  assert.strictEqual(t.base, "A", "the first value is the baseline by default")
+  assert.strictEqual(t.headers.length, 2 + 4)
+  assert.strictEqual(t.headers[0], "abVariant")
+  const b = t.rows.find((r) => r.label === "B")
+  assert.strictEqual(b.data[2], "9.00")
+  assert.strictEqual(b.data[3], "-3.00")
+  assert.deepStrictEqual(b.sig, [true])
+  // Several values and Not set are shown, never compared.
+  assert.strictEqual(t.rows.find((r) => r.label === "Several values").data[3], "")
+  assert.strictEqual(t.verdicts.length, 1)
+  assert.ok(t.verdicts[0].significant)
+  assert.match(t.verdicts[0].text, /^B · escalation = livechat: 9\.00% against 12\.00% for A/)
+  // Choosing the baseline turns the comparison round.
+  const flipped = insCompareTable(cmp, outcomes, "B", "abVariant")
+  assert.strictEqual(flipped.rows.find((r) => r.label === "A").data[3], "3.00")
+  // A table pasted into a sheet has one header line and one line per row.
+  const tsv = insTableTsv(t).split("\n")
+  assert.strictEqual(tsv.length, 1 + 5)
+  assert.ok(tsv[0].includes("escalation = livechat: %"))
+  // Numbers without the label, no outcome: still a table of conversations.
+  const bare = insCompareTable(cmp, [], "", "abVariant")
+  assert.strictEqual(bare.headers.length, 2)
+  assert.strictEqual(bare.verdicts.length, 0)
+})
+
+test("the stored Compare setup is read field by field", () => {
+  const got = insCmpLoad({
+    split: { kind: "metadata", name: "abVariant" },
+    outcomes: [
+      { query: 'meta:"escalation"="livechat"' },
+      { query: 'meta:"escalation"="livechat"' },
+      { filter: "drop_table" },
+      { filter: "neg_feedback", query: "" },
+      "nonsense",
+    ],
+    base: "A",
+  })
+  assert.deepStrictEqual(got.split, { kind: "metadata", name: "abVariant" })
+  assert.deepStrictEqual(
+    got.outcomes.map((o) => o.label),
+    ["escalation = livechat", "Thumbs down"],
+  )
+  assert.strictEqual(got.base, "A")
+  assert.strictEqual(insCmpLoad({ split: { kind: "sql", name: "x" } }).split, null)
+  assert.deepStrictEqual(insCmpLoad({ split: { kind: "culture", name: "x" } }).split, { kind: "culture", name: "" })
+  assert.deepStrictEqual(insCmpLoad(null), { split: null, outcomes: [], base: "" })
+  assert.strictEqual(insCmpOutcomeName({ query: 'ctx:"Channel"="*"' }), "Channel = any value")
+  assert.strictEqual(insCmpOutcomeName({ query: "parkeren AND entity:ticket" }), "parkeren AND entity:ticket")
 })
 
 console.log(failures ? "\n" + failures + " failing" : "\nall insights tests passed")
