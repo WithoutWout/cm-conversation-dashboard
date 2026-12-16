@@ -1185,6 +1185,35 @@ The name column absorbs all the slack so the six numeric columns pack together:
 distributed evenly they sit a hand's width apart, and comparing a figure with
 the one two rows down becomes a saccade rather than a glance.
 
+## The dashboard's own date range
+
+The **Dates** chip in the header is a button (always there; "All dates" when the
+search has none). It opens the shared two-month calendar — imported and partly
+imported days marked, the shared quick ranges (`CAL_PRESETS`), **All dates**, and
+**Search's dates** once the range has been moved — in the display timezone.
+
+- **A new range is a new result set, not a filter on the old one.** `insSetRange`
+  replaces `insArgs` (it is never mutated) and recomputes `insArgsSig`, so the
+  Rust scope cache and the payload cache follow on their own. A built dashboard
+  is read again — the same sections, the same unit; in the chooser nothing is
+  read, and the hero count shows "–" until it is built, because the search's
+  count no longer describes it.
+- **The Conversations search keeps its own dates.** The chip turns accent when
+  the dashboard is off the search's dates and says so in its tooltip.
+- The calendar stays open on a pick, so it can be adjusted; Escape or a click
+  outside closes it, and Escape closes it before it closes Insights.
+- Day marking is `calCoverageDay`, shared with the Analysis calendar.
+- **Hours.** Under the calendar, *From HH:00 on <day> until HH:00 on <day>*
+  (`insCalHoursHtml`): the start is the start of an hour (0–23), the end the hour
+  the range runs up to (1–24), stored inclusive as `HH-1:59:59` like every
+  other end bound (`insRangeBounds`, read back by `insRangeHours`). Whole days
+  are 0 and 24 and are exactly the bounds the Conversations picker writes, so a
+  whole-day range still reads as the search's own. Picking other days keeps the
+  hours; a quick range or **Whole days** resets them. On a single day an end at
+  or before the start is refused with a note rather than swapped. The chip names
+  hours only when the range does not run whole days, and so do the export
+  captions, which read the same chip. A date-only bound has no hour to read.
+
 ## Compare
 
 "Did variant B need live chat less often than variant A?" Segments compares

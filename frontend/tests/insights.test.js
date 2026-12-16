@@ -70,6 +70,9 @@ const EXPORTS = [
   "insCmpOutcomeName",
   "insTableClipHtml",
   "insCmpTrendFold",
+  "insRangeDays",
+  "insRangeHours",
+  "insRangeBounds",
   "insCmpTrendSpec",
   "insMultiLineChart",
   "insMultiLineTsv",
@@ -125,6 +128,9 @@ const EXPORTS = [
   "INS_LABEL_DEFAULTS",
 ]
 const {
+  insRangeHours,
+  insRangeBounds,
+  insRangeDays,
   insCmpTrendFold,
   insCmpTrendSpec,
   insMultiLineChart,
@@ -2383,6 +2389,29 @@ test("the Compare line graph folds UTC hours into display days, one line per val
   assert.strictEqual(tsv.length, 1 + 3)
   assert.strictEqual(tsv[1], "2026-12-15\t20\t4\t20.00\t20\t2\t10.00")
   assert.strictEqual(tsv[2], "2026-12-16\t0\t0\t\t0\t0\t")
+})
+
+
+test("the dashboard's own range reads its stored bounds back as the days picked", () => {
+  // 2026-12-01..14 in Amsterdam is stored as UTC bounds an hour earlier.
+  const a = { dateFrom: "2026-11-30T23:00:00", dateTo: "2026-12-14T22:59:59" }
+  assert.deepStrictEqual(insRangeDays(a, "Europe/Amsterdam"), { from: "2026-12-01", to: "2026-12-14" })
+  assert.deepStrictEqual(insRangeDays({ dateFrom: null }, "Europe/Amsterdam"), { from: "", to: "" })
+})
+
+
+test("the dashboard's range can start and end on an hour, in the display timezone", () => {
+  const z = "Europe/Amsterdam"
+  const b = insRangeBounds("2026-12-03", 14, "2026-12-05", 18, z)
+  assert.deepStrictEqual(b, { from: "2026-12-03T13:00:00", to: "2026-12-05T16:59:59" })
+  assert.deepStrictEqual(insRangeHours({ dateFrom: b.from, dateTo: b.to }, z), { from: 14, until: 18 })
+  assert.deepStrictEqual(insRangeDays({ dateFrom: b.from, dateTo: b.to }, z), { from: "2026-12-03", to: "2026-12-05" })
+  // Whole days are 0 and 24, and are the day bounds the Conversations picker writes.
+  const whole = insRangeBounds("2026-12-01", 0, "2026-12-14", 24, z)
+  assert.deepStrictEqual(whole, { from: "2026-11-30T23:00:00", to: "2026-12-14T22:59:59" })
+  assert.deepStrictEqual(insRangeHours({ dateFrom: whole.from, dateTo: whole.to }, z), { from: 0, until: 24 })
+  // Summer time: the same hour is an hour further from UTC.
+  assert.strictEqual(insRangeBounds("2026-07-01", 9, "2026-07-01", 10, z).from, "2026-07-01T07:00:00")
 })
 
 console.log(failures ? "\n" + failures + " failing" : "\nall insights tests passed")

@@ -477,8 +477,9 @@ The orientation map for the whole window. It says what is on screen and where;
 <div#insightsModal>
   header row 1: hero count + what it counts | Conversations / Interactions
                 toggle | Choose data | ⚙ Insights settings | Export | ✕
-  header row 2: what the slice holds | chips describing the search this is
-                | one quiet UTC badge
+  header row 2: what the slice holds | Dates chip — a button: the shared
+                calendar, from/until hours and quick ranges, re-reads the dashboard, the search
+                keeps its dates | chips describing the search | one quiet UTC badge
   body, on open — the chooser, and nothing is read until it is answered:
     what the current search matched
     Count: Conversations / Interactions, each with what it means

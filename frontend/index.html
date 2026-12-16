@@ -10357,6 +10357,7 @@
       /* The slice being charted, on its own line so it can run as long as it
          needs to without pushing anything. */
       .ins-header-meta {
+        position: relative;
         display: flex;
         align-items: center;
         flex-wrap: wrap;
@@ -10470,6 +10471,56 @@
          Same affordance as the `.ins-tz` badge beside it. */
       .ins-chip[title] {
         cursor: help;
+      }
+      .ins-chip-btn {
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .ins-chip-btn:hover,
+      .ins-chip-btn.active {
+        border-color: var(--accent);
+      }
+      /* Moved off the search's dates: said, since the chips otherwise describe
+         the search. */
+      .ins-chip-btn.moved {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 14%, var(--surface2));
+      }
+      .ins-cal-pop {
+        top: calc(100% + 6px);
+        z-index: 120;
+      }
+      .ins-cal-hours {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+        margin: 0 0 10px;
+        font-size: 0.74rem;
+        color: var(--muted);
+      }
+      .ins-cal-hours select {
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        color: var(--text);
+        font-size: 0.74rem;
+        padding: 2px 4px;
+        margin: 0 3px;
+      }
+      .ins-cal-wholedays {
+        background: none;
+        border: none;
+        color: var(--accent);
+        cursor: pointer;
+        font-size: 0.74rem;
+        padding: 0;
+      }
+      .ins-cal-hours-err {
+        color: var(--red);
+      }
+      .ins-cal-reset {
+        margin-left: auto;
       }
       .ins-chip em {
         color: var(--muted);
@@ -14542,6 +14593,7 @@
           <div class="ins-header-meta">
             <span class="ins-hero-sub" id="insHeroSub"></span>
             <div class="ins-chips" id="insSearchChips"></div>
+            <div class="gap-cal-pop ins-cal-pop" id="insCalPop" hidden></div>
             <!--
               The one timezone disclaimer. It used to be repeated on every card
               note, both time axes, three tooltips and the footer — which is a
@@ -31841,28 +31893,7 @@
           clickFn: "gapPickDay",
           dataAttr: "data-gap-date",
           keyFor: _calDayKey,
-          classify: (key) => {
-            let cls = "cal-day"
-            let title = ""
-            if (gapCoverage && key <= today) {
-              const c = zoneDayCoverage(key, gapCoverage, zone)
-              if (c.total && c.covered === c.total) {
-                cls += " has-data"
-                title = key + " — imported"
-              } else if (c.covered) {
-                cls += " partial-data"
-                title = key + " — partly imported: " + c.covered + " of " + c.total + " hours"
-              } else {
-                title = key + " — no data imported"
-              }
-            }
-            if (key > today) cls += " disabled"
-            else {
-              if (key === today) cls += " today"
-              cls += _calRangeCls(key, lo, hi)
-            }
-            return { cls, title }
-          },
+          classify: (key) => calCoverageDay(key, lo, hi, today, zone),
         })
       }
 
@@ -36007,12 +36038,16 @@
           // Back out of the zone, not merely trimmed: after the bounds are
           // shifted, `2026-07-01` local is stored as `2026-06-30T22:00:00`, and
           // a slice would name a day the user never picked.
+          // Hours are named only when the range does not run whole days.
+          const hrs = insRangeHours(a, zone)
+          const hh = (n) => " " + String(n).padStart(2, "0") + ":00"
           const chip = {
+            kind: "dates",
             label: insT("Dates"),
             value:
-              (a.dateFrom ? insZoneDayOf(from, zone) : from) +
+              (a.dateFrom ? insZoneDayOf(from, zone) + (hrs.from ? hh(hrs.from) : "") : from) +
               " → " +
-              (a.dateTo ? insZoneDayOf(to, zone) : to),
+              (a.dateTo ? insZoneDayOf(to, zone) + (hrs.until !== 24 ? hh(hrs.until) : "") : to),
           }
           const exact = from + " → " + to
           if (exact !== chip.value) chip.title = exact
@@ -36036,6 +36071,337 @@
         return f.name + " = " + (f.value === "" ? insT("(empty)") : f.value)
       }
 
+      // ── The dashboard's own date range ───────────────────────────────
+      //
+      // Insights opens on the search's dates and can be moved off them here,
+      // without going back to Conversations: the Dates chip opens the shared
+      // two-month calendar (docs/import.md → "The shared day calendar") with
+      // the shared quick ranges. A new range changes `insArgs`, so it is a new
+      // result set — the scope cache and the payload cache are keyed by it —
+      // and a built dashboard is read again, the same sections, the same unit.
+      // The Conversations search itself is left as it was.
+
+      /// The dates the search had when Insights opened, to go back to.
+      let insSearchDates = { dateFrom: null, dateTo: null }
+      let insCalMonth = null
+      let insCalPhase = 0
+      let insCalFrom = ""
+      let insCalHover = ""
+
+      /// The range on screen as display-timezone days, `""` for an open end.
+      function insRangeDays(args, zone) {
+        const a = args || {}
+        return {
+          from: a.dateFrom ? insZoneDayOf(a.dateFrom, zone) : "",
+          to: a.dateTo ? insZoneDayOf(a.dateTo, zone) : "",
+        }
+      }
+
+      /// The hours of the range on screen, in the display timezone: `from` the
+      /// hour it starts (0–23), `until` the hour it runs up to (1–24). Whole
+      /// days are 0 and 24. The end bound is stored inclusive (`HH:59:59`), so
+      /// it is read back as the hour after it.
+      function insRangeHours(args, zone) {
+        const a = args || {}
+        const local = (stamp) => {
+          // A date-only bound is a whole day: no hour to read.
+          if (String(stamp).length <= 10) return null
+          const utc = Date.parse(String(stamp).slice(0, 19) + "Z")
+          if (!Number.isFinite(utc)) return null
+          return new Date(utc + insOffsetAt(utc, zone) * 60000)
+        }
+        const f = a.dateFrom ? local(a.dateFrom) : null
+        const t = a.dateTo ? local(a.dateTo) : null
+        return {
+          from: f ? f.getUTCHours() : 0,
+          until: t ? Math.min(24, t.getUTCHours() + (t.getUTCMinutes() >= 59 ? 1 : 0)) || 24 : 24,
+        }
+      }
+
+      /// UTC bounds for days and hours of `zone`: from the start of hour
+      /// `fromHour` on `fromDay` up to the start of hour `untilHour` on
+      /// `toDay`, the end stored inclusive as the filter compares it.
+      function insRangeBounds(fromDay, fromHour, toDay, untilHour, zone) {
+        const p2 = (n) => String(n).padStart(2, "0")
+        return {
+          from: insZoneStampToUtc(fromDay, p2(fromHour) + ":00:00", zone),
+          to: insZoneStampToUtc(toDay, p2(untilHour - 1) + ":59:59", zone),
+        }
+      }
+
+      /// Whether the dashboard has been moved off the search's dates.
+      function insRangeMoved() {
+        const a = insArgs || {}
+        return (a.dateFrom || null) !== insSearchDates.dateFrom || (a.dateTo || null) !== insSearchDates.dateTo
+      }
+
+      /// The preset the range is, if it is one — read off the range, so a
+      /// hand-picked range that happens to match lights it too.
+      function insRangePreset() {
+        const zone = insZone()
+        const r = insRangeDays(insArgs, zone)
+        if (!r.from || !r.to) return ""
+        const today = zoneDayKey(Date.now(), zone)
+        const hit = CAL_PRESETS.find(([k]) => {
+          const p = calPresetRange(k, today)
+          return p.from === r.from && p.to === r.to
+        })
+        return hit ? hit[0] : ""
+      }
+
+      function _insMonthHtml(monthDate, isFirst) {
+        const zone = insZone()
+        const today = zoneDayKey(Date.now(), zone)
+        let lo = ""
+        let hi = ""
+        if (insCalPhase === 1) {
+          const h = insCalHover || insCalFrom
+          lo = h < insCalFrom ? h : insCalFrom
+          hi = h < insCalFrom ? insCalFrom : h
+        } else {
+          const r = insRangeDays(insArgs, zone)
+          lo = r.from
+          hi = r.to
+        }
+        return calMonthHtml(monthDate, isFirst, {
+          prevFn: "insCalPrev",
+          nextFn: "insCalNext",
+          clickFn: "insCalPick",
+          dataAttr: "data-ins-date",
+          keyFor: _calDayKey,
+          classify: (key) => calCoverageDay(key, lo, hi, today, zone),
+        })
+      }
+
+      function insRenderCal() {
+        const pop = document.getElementById("insCalPop")
+        if (!pop || pop.hidden) return
+        const zone = insZone()
+        if (!insCalMonth) {
+          const end = insRangeDays(insArgs, zone).to || zoneDayKey(Date.now(), zone)
+          insCalMonth = new Date(+end.slice(0, 4), +end.slice(5, 7) - 2, 1)
+        }
+        const second = new Date(insCalMonth.getFullYear(), insCalMonth.getMonth() + 1, 1)
+        const a = insArgs || {}
+        const moved = insRangeMoved()
+        pop.innerHTML =
+          `<div class="day-cal-legend"><span>${
+            insCalPhase === 1 ? "Now pick the other end" : "Click a start day, then an end day"
+          }</span><span><span class="swatch full"></span>Imported</span><span><span class="swatch partial"></span>Partly imported</span>${
+            gapCoverage || !convDbPath ? "" : '<span><span class="mini-spinner"></span> Checking which days hold data…</span>'
+          }<span>${esc(
+            insZoneTimeLabel(
+              zone,
+              Date.UTC(insCalMonth.getFullYear(), insCalMonth.getMonth(), 1),
+              Date.UTC(insCalMonth.getFullYear(), insCalMonth.getMonth() + 2, 0),
+            ),
+          )}</span></div>` +
+          `<div class="day-cal" id="insCal"><div class="day-cal-month">${_insMonthHtml(
+            insCalMonth,
+            true,
+          )}</div><div class="day-cal-month">${_insMonthHtml(second, false)}</div></div>` +
+          insCalHoursHtml(zone) +
+          `<div class="manage-db-quick">${calPresetButtonsHtml(
+            "insApplyRangePreset",
+            insCalPhase === 0 ? insRangePreset() : "",
+          )}<button class="${!a.dateFrom && !a.dateTo && insCalPhase === 0 ? "active" : ""}"
+            onclick="insSetRange(null, null)" title="Every day in the database">All dates</button>${
+            moved
+              ? `<button class="ins-cal-reset" onclick="insSetRange(insSearchDates.dateFrom, insSearchDates.dateTo)"
+                  title="The dates the Conversations search has">Search's dates</button>`
+              : ""
+          }</div>`
+        document.getElementById("insCal").addEventListener("mouseover", (e) => {
+          if (insCalPhase !== 1) return
+          const el = e.target.closest("[data-ins-date]")
+          const next = el ? el.dataset.insDate : ""
+          if (next === insCalHover) return
+          insCalHover = next
+          // Classes only: a re-render on every mousemove fights the pointer.
+          const lo = next && next < insCalFrom ? next : insCalFrom
+          const hi = next && next < insCalFrom ? insCalFrom : next || insCalFrom
+          document.querySelectorAll("#insCal [data-ins-date]").forEach((d) => {
+            d.classList.remove("range-start", "range-end", "in-range")
+            const cls = _calRangeCls(d.dataset.insDate, lo, hi).trim()
+            if (cls) d.classList.add(cls)
+          })
+        })
+      }
+
+      function insToggleCal(btn) {
+        const pop = document.getElementById("insCalPop")
+        if (!pop) return
+        if (!pop.hidden) return insCloseCal()
+        insCloseKeyPicker()
+        // Under the chip, within the header row it sits in.
+        const meta = pop.parentElement.getBoundingClientRect()
+        const r = btn.getBoundingClientRect()
+        pop.style.left = Math.max(0, Math.min(r.left - meta.left, meta.width - 560)) + "px"
+        pop.hidden = false
+        insCalPhase = 0
+        insCalHover = ""
+        insCalMonth = null
+        insRenderCal()
+        insSyncRangeBtn()
+        gapLoadCoverage().then(insRenderCal)
+      }
+
+      function insCloseCal() {
+        const pop = document.getElementById("insCalPop")
+        if (pop) pop.hidden = true
+        insCalPhase = 0
+        insCalHover = ""
+        insSyncRangeBtn()
+      }
+
+      function insCalIsOpen() {
+        const pop = document.getElementById("insCalPop")
+        return !!(pop && !pop.hidden)
+      }
+
+      function insSyncRangeBtn() {
+        const btn = document.getElementById("insRangeBtn")
+        if (btn) btn.classList.toggle("active", insCalIsOpen())
+      }
+
+      function insCalPrev() {
+        insCalMonth = new Date(insCalMonth.getFullYear(), insCalMonth.getMonth() - 1, 1)
+        insRenderCal()
+      }
+      function insCalNext() {
+        insCalMonth = new Date(insCalMonth.getFullYear(), insCalMonth.getMonth() + 1, 1)
+        insRenderCal()
+      }
+
+      function insCalPick(key) {
+        if (insCalPhase === 0) {
+          insCalFrom = key
+          insCalPhase = 1
+          insCalHover = ""
+          insRenderCal()
+          return
+        }
+        const from = key < insCalFrom ? key : insCalFrom
+        const to = key < insCalFrom ? insCalFrom : key
+        // The hours chosen below the calendar are kept: picking other days is
+        // not a request for whole days. A start hour past the end on a single
+        // day is the one case that cannot be kept.
+        const zone = insZone()
+        let h = insRangeHours(insArgs, zone)
+        if (from === to && h.from >= h.until) h = { from: 0, until: 24 }
+        const b = insRangeBounds(from, h.from, to, h.until, zone)
+        insSetRange(b.from, b.to)
+      }
+
+      /// One of the hour pickers changed.
+      function insSetRangeHour(which, value) {
+        const zone = insZone()
+        const days = insRangeDays(insArgs, zone)
+        if (!days.from || !days.to) return
+        const h = insRangeHours(insArgs, zone)
+        h[which] = Number(value)
+        if (days.from === days.to && h.from >= h.until) {
+          insCalHourError = "The end is before the start."
+          insRenderCal()
+          return
+        }
+        insCalHourError = ""
+        const b = insRangeBounds(days.from, h.from, days.to, h.until, zone)
+        insSetRange(b.from, b.to)
+      }
+
+      let insCalHourError = ""
+
+      function insRangeWholeDays() {
+        const zone = insZone()
+        const days = insRangeDays(insArgs, zone)
+        if (!days.from || !days.to) return
+        const b = insRangeBounds(days.from, 0, days.to, 24, zone)
+        insSetRange(b.from, b.to)
+      }
+
+      function insCalHoursHtml(zone) {
+        const days = insRangeDays(insArgs, zone)
+        if (!days.from || !days.to) {
+          return `<div class="ins-cal-hours muted">Pick a start and an end day to choose hours.</div>`
+        }
+        const h = insRangeHours(insArgs, zone)
+        const p2 = (n) => String(n).padStart(2, "0")
+        const opts = (lo, hi, on) => {
+          let o = ""
+          for (let i = lo; i <= hi; i++) {
+            o += `<option value="${i}"${i === on ? " selected" : ""}>${p2(i)}:00</option>`
+          }
+          return o
+        }
+        return (
+          `<div class="ins-cal-hours">` +
+          `<label>From <select onchange="insSetRangeHour('from', this.value)">${opts(0, 23, h.from)}</select> on ${esc(days.from)}</label>` +
+          `<label>until <select onchange="insSetRangeHour('until', this.value)">${opts(1, 24, h.until)}</select> on ${esc(days.to)}</label>` +
+          (h.from !== 0 || h.until !== 24
+            ? `<button class="ins-cal-wholedays" onclick="insRangeWholeDays()">Whole days</button>`
+            : "") +
+          (insCalHourError ? `<span class="ins-cal-hours-err">${esc(insCalHourError)}</span>` : "") +
+          `</div>`
+        )
+      }
+
+      function insApplyRangePreset(k) {
+        const zone = insZone()
+        const r = calPresetRange(k, zoneDayKey(Date.now(), zone))
+        const b = insZoneDayBounds(r.from, r.to, zone)
+        insSetRange(b.from, b.to)
+      }
+
+      /// Move the dashboard to a range (UTC bounds, `null` for an open end).
+      /// The calendar stays open on it, so it can be adjusted; a built
+      /// dashboard is read again behind it.
+      function insSetRange(dateFrom, dateTo) {
+        insCalHourError = ""
+        insCalPhase = 0
+        insCalHover = ""
+        if (!insArgs) return
+        const from = dateFrom || null
+        const to = dateTo || null
+        const same = (insArgs.dateFrom || null) === from && (insArgs.dateTo || null) === to
+        if (!same) {
+          insArgs = { ...insArgs, dateFrom: from, dateTo: to }
+          insArgsSig = JSON.stringify(insArgs)
+          if (insStage === "dashboard") {
+            insLoad()
+          } else {
+            insRenderHeader()
+          }
+        }
+        insRenderCal()
+      }
+
+      /// A day cell of a coverage calendar: imported, partly imported or
+      /// empty, and where it sits in the picked range. Shared by Analysis and
+      /// Insights, so the two calendars cannot mark one day two ways.
+      function calCoverageDay(key, lo, hi, today, zone) {
+        let cls = "cal-day"
+        let title = ""
+        if (gapCoverage && key <= today) {
+          const c = zoneDayCoverage(key, gapCoverage, zone)
+          if (c.total && c.covered === c.total) {
+            cls += " has-data"
+            title = key + " — imported"
+          } else if (c.covered) {
+            cls += " partial-data"
+            title = key + " — partly imported: " + c.covered + " of " + c.total + " hours"
+          } else {
+            title = key + " — no data imported"
+          }
+        }
+        if (key > today) cls += " disabled"
+        else {
+          if (key === today) cls += " today"
+          cls += _calRangeCls(key, lo, hi)
+        }
+        return { cls, title }
+      }
+
       // ── The Insights modal ───────────────────────────────────────────
 
       /// The args the payload on screen was built from — held separately from
@@ -36056,11 +36422,11 @@
         // it in would suggest the charts describe one page of it.
         delete args.page
         insArgs = args
-        // One string, computed once. `buildConvSessionArgs` is a fixed object
-        // literal and `insArgs` is a spread of it, assigned here and never
-        // mutated — so the fingerprint is constant for a whole modal session,
-        // and keeping it in the key documents the dependency for the day that
-        // stops being true.
+        insSearchDates = { dateFrom: args.dateFrom || null, dateTo: args.dateTo || null }
+        insCloseCal()
+        // One string, computed once per result set. `insArgs` is never
+        // mutated: the dashboard's own date range (`insSetRange`) replaces it
+        // and computes this again, so the caches keyed by it follow.
         insArgsSig = JSON.stringify(args)
         insDropPayloadCache()
         insCtxKey = null
@@ -36422,6 +36788,7 @@
           insEnsureTagValues()
           insEnsureSegments()
           insEnsureCompare()
+          insEnsureCompareTrend()
           return
         }
 
@@ -36512,6 +36879,7 @@
           // every chart above it.
           insEnsureSegments()
           insEnsureCompare()
+          insEnsureCompareTrend()
         } catch (e) {
           if (mySeq !== insLoadSeq) return
           insSetRefreshing(false)
@@ -36577,6 +36945,7 @@
         }
         if (key === "compare") {
           insEnsureCompare()
+          insEnsureCompareTrend()
           insRenderBody()
           return
         }
@@ -36704,6 +37073,7 @@
       }
 
       function closeConversationInsights() {
+        insCloseCal()
         // Unconditional, because the tag read runs after `insLoading` has gone
         // false and holds the connection lock just the same — the next search
         // would sit behind an answer nobody is going to look at. The interrupt
@@ -36731,7 +37101,9 @@
         const label = document.getElementById("insHeroLabel")
         const w = insWords(d)
         if (count) {
-          count.textContent = d ? insNum(w.total) : insNum(convTotalSessions)
+          // Moved off the search's dates, the search's count no longer says
+          // anything; the dashboard counts the new range once it is built.
+          count.textContent = d ? insNum(w.total) : insRangeMoved() ? "–" : insNum(convTotalSessions)
         }
         if (label) {
           label.textContent = d
@@ -36753,18 +37125,36 @@
                 " → " +
                 insZoneDayOf(d.lastTs, zone)
               : ""
-          sub.textContent = d ? insUnitLine(d, true) + span : "matching the current search"
+          sub.textContent = d
+            ? insUnitLine(d, true) + span
+            : insRangeMoved()
+            ? "in the dates chosen here — counted once built"
+            : "matching the current search"
         }
         insSyncTzBadge()
         if (chips) {
-          chips.innerHTML = insSearchSummary(insArgs)
-            .map(
-              (c) =>
-                `<span class="ins-chip"${
-                  c.title ? ` title="${esc(c.title)}"` : ""
-                }><em>${esc(c.label)}</em>${esc(c.value)}</span>`,
-            )
-            .join("")
+          const list = insSearchSummary(insArgs).filter((c) => c.label !== insT("Scope"))
+          let dates = list.find((c) => c.kind === "dates")
+          if (!dates) dates = { kind: "dates", label: "Dates", value: "All dates" }
+          // The dates are the one part of the search the dashboard can change
+          // on its own, so that chip is a button and always there.
+          chips.innerHTML =
+            `<button class="ins-chip ins-chip-btn${insCalIsOpen() ? " active" : ""}${
+              insRangeMoved() ? " moved" : ""
+            }" id="insRangeBtn" onclick="insToggleCal(this)" title="${esc(
+              (dates.title ? dates.title + "\n" : "") +
+                (insRangeMoved() ? "Changed here — the Conversations search keeps its own dates. " : "") +
+                "Click to change the dates this dashboard covers",
+            )}"><em>${esc(dates.label)}</em>${esc(dates.value)} ▾</button>` +
+            list
+              .filter((c) => c.kind !== "dates")
+              .map(
+                (c) =>
+                  `<span class="ins-chip"${
+                    c.title ? ` title="${esc(c.title)}"` : ""
+                  }><em>${esc(c.label)}</em>${esc(c.value)}</span>`,
+              )
+              .join("")
         }
       }
 
@@ -41108,6 +41498,13 @@
       document.getElementById("insSettingsModal").addEventListener("click", (e) => {
         if (e.target === e.currentTarget) insCloseSettings()
       })
+      // The dashboard's date calendar closes on a click outside it.
+      document.addEventListener("mousedown", (e) => {
+        if (!insCalIsOpen()) return
+        if (e.target.closest("#insCalPop, #insRangeBtn")) return
+        insCloseCal()
+      })
+
       insBindTooltips(document.getElementById("insBody"))
       insBindChartNav(document.getElementById("insBody"))
       for (const btn of document.querySelectorAll("#insUnitToggle button")) {
@@ -41126,6 +41523,10 @@
         // first — one press, one thing dismissed.
         if (insKeyPopKind) {
           insCloseKeyPicker()
+          return
+        }
+        if (insCalIsOpen()) {
+          insCloseCal()
           return
         }
         // Extended rather than given its own listener: a second `keydown`
