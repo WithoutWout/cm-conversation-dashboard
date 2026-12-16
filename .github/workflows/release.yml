@@ -91,10 +91,26 @@ jobs:
           releaseBody: |
             ## What's new in ${{ github.ref_name }}
 
-            ### Check links: CTA buttons fixed
-            - Links in CTA buttons that contain an underscore (route planner
-              links, playlists) were checked cut short. They are now read
-              whole — press Check again to refresh their results.
+            ### Insights: Compare
+            - A new Compare section: split the conversations by a context or
+              metadata value (for example abVariant A and B) and see, per
+              value, how many had an outcome — escalation to livechat, thumbs
+              down, or any search — with the difference and whether it is a
+              real difference or could be chance.
+            - Line graph, on request: each value's share per day, drawn in the
+              colours set in Insights settings.
+
+            ### Insights: change the dates in the dashboard
+            - Click the Dates chip to pick other days, a quick range or exact
+              hours. The dashboard is read again; your Conversations search
+              keeps its own dates.
+
+            ### Insights: tables and layout
+            - Tables export with Copy as table, which pastes as a formatted
+              table into email, documents and Slack, and as cells into a
+              spreadsheet.
+            - Sections you have not loaded are listed under "Add to this
+              dashboard", each with what it shows.
 
             ---
 
