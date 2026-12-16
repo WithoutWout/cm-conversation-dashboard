@@ -10725,52 +10725,59 @@
       /* What was left out, offered at the bottom of the dashboard. Without it
          a missing chart has no explanation on the screen it is missing from. */
       .ins-more {
-        display: flex;
-        align-items: stretch;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin: 6px 0 14px;
-      }
-      .ins-more-label {
-        align-self: center;
-        font-size: 0.66rem;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-        color: var(--muted);
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 10px;
       }
       .ins-more-btn {
         display: flex;
         flex-direction: column;
-        align-items: flex-start;
-        gap: 2px;
+        align-items: stretch;
+        gap: 6px;
         text-align: left;
-        max-width: 340px;
         background: var(--surface2);
         border: 1px dashed var(--border);
         border-radius: 9px;
-        padding: 8px 12px;
+        padding: 10px 12px;
         cursor: pointer;
-        transition: border-color 0.15s;
+        transition: border-color 0.15s, background 0.15s;
       }
-      .ins-more-btn:hover:not(:disabled) {
+      .ins-more-btn:hover:not(:disabled),
+      .ins-more-btn:focus-visible {
         border-color: var(--accent);
+        border-style: solid;
       }
       .ins-more-btn:disabled {
         opacity: 0.5;
         cursor: default;
       }
-      .ins-more-btn strong {
-        font-size: 0.76rem;
+      .ins-more-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .ins-more-head strong {
+        font-size: 0.78rem;
         font-weight: 600;
         color: var(--text);
       }
-      .ins-more-btn span {
-        font-size: 0.66rem;
-        color: var(--muted);
-        line-height: 1.4;
+      .ins-more-head .ins-cost {
+        margin-top: 0;
       }
-      .ins-more-btn .ins-cost {
-        margin-top: 3px;
+      .ins-more-blurb {
+        flex: 1;
+        font-size: 0.68rem;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .ins-more-add {
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .ins-more-btn:hover:not(:disabled) .ins-more-add {
+        color: var(--accent);
       }
       .ins-section {
         margin-bottom: 22px;
@@ -11099,11 +11106,76 @@
         color: var(--accent);
         border-color: var(--accent);
       }
-      /* Compare: an outcome's name spans its four columns, so a second
+      /* Compare: the results first, then the table. An outcome's name spans its
+         four columns and a thin rule starts each outcome's block, so a second
          outcome does not read as more columns of the first. */
+      .ins-cmp-results {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 2px 0 14px;
+      }
+      .ins-cmp-result {
+        display: grid;
+        grid-template-columns: 128px max-content max-content;
+        justify-content: start;
+        align-items: center;
+        gap: 18px;
+        padding: 8px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface2);
+        font-size: 0.76rem;
+        color: var(--text);
+      }
+      .ins-cmp-result.sig {
+        border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+      }
+      .ins-cmp-result-diff {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .ins-cmp-badge {
+        justify-self: start;
+        font-size: 0.6rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 2px 6px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .ins-cmp-badge.sig {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      .ins-cmp-muted {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      table.ins-cmp-table th.num,
+      table.ins-cmp-table td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
       table.ins-cmp-table thead th.ins-cmp-group {
         text-align: center;
+        border-left: 1px solid var(--border);
         border-bottom: 1px solid var(--border);
+      }
+      table.ins-cmp-table .ins-cmp-first {
+        border-left: 1px solid var(--border);
+      }
+      table.ins-cmp-table td.ins-cmp-diff {
+        white-space: nowrap;
+      }
+      table.ins-cmp-table td.ins-cmp-diff small {
+        display: block;
+        font-size: 0.62rem;
+        font-weight: 400;
+        color: var(--muted);
       }
       table.ins-cmp-table td.ins-cmp-sig {
         color: var(--text);
@@ -11111,6 +11183,11 @@
       }
       table.ins-cmp-table td.ins-cmp-ns {
         color: var(--muted);
+      }
+      tr.ins-cmp-aside th,
+      tr.ins-cmp-aside td {
+        color: var(--muted);
+        font-style: italic;
       }
       button.ins-cmp-base {
         background: none;
@@ -11132,15 +11209,22 @@
         color: var(--accent);
         border-color: var(--accent);
       }
-      .ins-cmp-verdicts {
-        margin: 10px 0 0;
-        padding-left: 18px;
+      .ins-cmp-how {
+        margin-top: 10px;
+        font-size: 0.7rem;
         color: var(--muted);
-        font-size: 0.72rem;
-        line-height: 1.6;
       }
-      .ins-cmp-verdicts li.sig {
+      .ins-cmp-how summary {
+        cursor: pointer;
+        width: max-content;
+      }
+      .ins-cmp-how summary:hover {
         color: var(--text);
+      }
+      .ins-cmp-how p {
+        margin: 6px 0 0;
+        line-height: 1.5;
+        max-width: 860px;
       }
       .ins-seg-ghost {
         color: var(--muted);
@@ -35553,7 +35637,9 @@
               insT(INS_COMPARE_NOTE) +
               (cmpTable.verdicts.length ? " " + cmpTable.verdicts.map((v) => v.text).join(" · ") : ""),
             // On screen the verdicts are a list under the table instead.
-            screenNote: insT(INS_COMPARE_NOTE),
+            screenNote: insT("Share of conversations with each outcome, per value — compared with {b}.", {
+              b: cmpTable.base,
+            }),
             table: cmpTable,
             compare: true,
           })
@@ -36755,19 +36841,26 @@
         // answer that is one click away.
         const missing = INS_SECTIONS.filter((sec) => !insSections[sec.key])
         if (missing.length) {
-          html += `<div class="ins-more">
-            <span class="ins-more-label">Not loaded</span>
+          // A section of its own, headed like the others, so it reads as "more
+          // you can add" rather than as a stray label beside the first cards.
+          html += `<div class="ins-section ins-more-section">
+            <h4>Add to this dashboard</h4>
+            <div class="ins-more">
             ${missing
               .map(
                 (sec) => `<button class="ins-more-btn" ${
                   insAdding ? "disabled" : ""
-                } onclick="insAddSection('${sec.key}')">
-                  <strong>${esc(sec.name)}</strong>
-                  <span>${esc(sec.blurb)}</span>
-                  <em class="ins-cost ins-cost-${sec.cost}">${esc(sec.cost)}</em>
+                } onclick="insAddSection('${sec.key}')" title="Read ${esc(sec.name)} and add it here">
+                  <span class="ins-more-head">
+                    <strong>${esc(sec.name)}</strong>
+                    <em class="ins-cost ins-cost-${sec.cost}">${esc(sec.cost)}</em>
+                  </span>
+                  <span class="ins-more-blurb">${esc(sec.blurb)}</span>
+                  <span class="ins-more-add">+ Add</span>
                 </button>`,
               )
               .join("")}
+            </div>
           </div>`
         }
         const w = insWords(d)
@@ -38439,6 +38532,9 @@
           const cells = [insNum(row.conversations)]
           const data = [String(row.conversations)]
           const sig = []
+          // Per outcome, for the screen: the difference and its interval as
+          // two lines rather than one long cell.
+          const diffs = []
           outcomes.forEach((o, i) => {
             const x = (row.hits || [])[i] || 0
             const share = row.conversations ? x / row.conversations : null
@@ -38448,12 +38544,14 @@
               cells.push("", "")
               data.push("", "")
               sig.push(null)
+              diffs.push(null)
               return
             }
             if (row === base) {
               cells.push(insT("baseline"), "")
               data.push("", "")
               sig.push(null)
+              diffs.push({ base: true })
               return
             }
             const s = insCmpStats((base.hits || [])[i] || 0, base.conversations, x, row.conversations)
@@ -38461,8 +38559,14 @@
               cells.push("—", "")
               data.push("", "")
               sig.push(null)
+              diffs.push(null)
               return
             }
+            diffs.push({
+              pp: insCmpPp(s.diff),
+              ci: insCmpPp(s.lo).replace(" pp", "") + " " + insT("to") + " " + insCmpPp(s.hi).replace(" pp", ""),
+              p: s.testable ? insCmpP(s.p) : insT("too few"),
+            })
             cells.push(
               insCmpPp(s.diff) + " (" + insCmpPp(s.lo).replace(" pp", "") + " " + insT("to") + " " + insCmpPp(s.hi) + ")",
               s.testable ? insCmpP(s.p) : insT("too few"),
@@ -38472,6 +38576,14 @@
             const dir = s.diff > 0 ? insT("higher") : s.diff < 0 ? insT("lower") : insT("the same")
             verdicts.push({
               significant: s.significant,
+              status: !s.testable ? "few" : s.significant ? "sig" : "chance",
+              outcome: o.label,
+              row: row.label,
+              base: base.label,
+              p1: insSegPct(s.p1 * 100),
+              p0: insSegPct(s.p0 * 100),
+              pp: insCmpPp(s.diff),
+              pv: s.testable ? insCmpP(s.p) : "",
               text:
                 row.label + " · " + o.label + ": " + insSegPct(s.p1 * 100) + " " + insT("against") + " " +
                 insSegPct(s.p0 * 100) + " " + insT("for") + " " + base.label + " — " +
@@ -38483,7 +38595,19 @@
                   : insT("could be chance") + " (p = " + insCmpP(s.p) + ")"),
             })
           })
-          return { kind, label, cells, data, sig, isBase: compare && row === base, canBase: compare, at: 0 }
+          return {
+            kind,
+            label,
+            cells,
+            data,
+            sig,
+            diffs,
+            isBase: compare && row === base,
+            canBase: compare,
+            // Several values / Not set: shown for completeness, never compared.
+            aside: kind === "value" && !compare,
+            at: 0,
+          }
         }
         const rows = [line("total", insT("Total"), cmp.total, false)]
         for (const r of values) rows.push(line("value", r.label, r, true))
@@ -38511,19 +38635,48 @@
         "The difference from the baseline is in percentage points with its 95% interval; " +
         "p is a two-proportion z-test — under 0.05 the difference is unlikely to be chance."
 
+      /// What the comparison found, one line per outcome and slice, above the
+      /// table — the answer people open this for, before the numbers behind it.
+      function insCompareVerdictsHtml(table) {
+        if (!table.verdicts.length) return ""
+        const badge = {
+          sig: ["ins-cmp-badge sig", "Real difference"],
+          chance: ["ins-cmp-badge", "Could be chance"],
+          few: ["ins-cmp-badge", "Too few to tell"],
+        }
+        return `<div class="ins-cmp-results">${table.verdicts
+          .map((v) => {
+            const [cls, word] = badge[v.status] || badge.chance
+            return `<div class="ins-cmp-result ${v.status}" title="${esc(v.text)}">
+              <span class="${cls}">${esc(insT(word))}</span>
+              <span class="ins-cmp-result-what"><strong>${esc(v.outcome)}</strong>
+                <span class="ins-cmp-muted">·</span> ${esc(v.row)}
+                <strong>${esc(v.p1)}</strong>
+                <span class="ins-cmp-muted">vs ${esc(v.base)} ${esc(v.p0)}</span></span>
+              <span class="ins-cmp-result-diff">${esc(v.pp)}${
+                v.pv ? `<span class="ins-cmp-muted"> · p ${esc(v.pv)}</span>` : ""
+              }</span>
+            </div>`
+          })
+          .join("")}</div>`
+      }
+
       /// The table on screen: one header row naming each outcome over its four
       /// columns, so a second outcome does not read as more of the first.
       function insCompareTableHtml(table) {
         if (!table) return ""
-        let html = `<div class="ins-table-wrap"><table class="ins-table ins-cmp-table"><thead><tr>
-          <th rowspan="2">${esc(table.headers[0])}</th><th rowspan="2">${esc(table.headers[1])}</th>${table.groups
+        let html = insCompareVerdictsHtml(table)
+        html += `<div class="ins-table-wrap"><table class="ins-table ins-cmp-table"><thead><tr>
+          <th rowspan="2">${esc(table.headers[0])}</th><th rowspan="2" class="num">${esc(
+          table.headers[1],
+        )}</th>${table.groups
           .map((g) => `<th colspan="${g.span}" class="ins-cmp-group">${esc(g.label)}</th>`)
           .join("")}</tr><tr>${table.groups
           .map(
             () =>
-              `<th>${esc(insT("Had it"))}</th><th>%</th><th>${esc(
+              `<th class="num ins-cmp-first">${esc(insT("Had it"))}</th><th class="num">%</th><th class="num">${esc(
                 insT("vs {b}", { b: table.base }),
-              )}</th><th>p</th>`,
+              )}</th><th class="num">p</th>`,
           )
           .join("")}</tr></thead><tbody>`
         for (const r of table.rows) {
@@ -38533,33 +38686,41 @@
             }</td></tr>`
             continue
           }
-          const baseBtn =
-            r.canBase && !r.isBase
-              ? `<button class="ins-cmp-base" onclick="insCmpSetBase('${insQuoted(r.label)}')"
-                   title="Compare every other row against this one">make baseline</button>`
-              : r.isBase
-              ? `<em class="ins-seg-flag">baseline</em>`
-              : ""
-          html += `<tr class="ins-table-${esc(r.kind)}"><th scope="row" title="${esc(r.label)}">${esc(
-            r.label,
-          )}${baseBtn}</th>${r.cells
-            .map((c, i) => {
-              // Columns 4, 8, … are each outcome's difference: bold when the
-              // test says it is real, quiet when it could be chance.
-              const o = i >= 1 ? Math.floor((i - 1) / 4) : -1
-              const isDiff = i >= 1 && (i - 1) % 4 === 2
-              const s = o >= 0 && r.sig ? r.sig[o] : null
-              const cls = isDiff && s === true ? "ins-cmp-sig" : isDiff && s === false ? "ins-cmp-ns" : ""
-              return `<td${cls ? ` class="${cls}"` : ""}>${esc(c)}</td>`
-            })
-            .join("")}</tr>`
+          const tag = r.isBase
+            ? `<em class="ins-seg-flag">baseline</em>`
+            : r.canBase
+            ? `<button class="ins-cmp-base" onclick="insCmpSetBase('${insQuoted(r.label)}')"
+                 title="Compare every other row against this one">make baseline</button>`
+            : ""
+          const rowTitle = !r.aside
+            ? r.label
+            : r.label === insT("Not set")
+            ? "Conversations that never set this key — shown, not compared"
+            : "Conversations that carried more than one value of this key — shown, not compared"
+          let cells = `<td class="num">${esc(r.cells[0])}</td>`
+          ;(r.diffs || []).forEach((dd, o) => {
+            const at = 1 + o * 4
+            const s = r.sig ? r.sig[o] : null
+            let diff = ""
+            let pv = ""
+            if (dd && dd.base) diff = `<span class="ins-cmp-muted">—</span>`
+            else if (dd) {
+              diff = `${esc(dd.pp)}<small>${esc(dd.ci)}</small>`
+              pv = esc(dd.p)
+            }
+            const cls = s === true ? " ins-cmp-sig" : s === false ? " ins-cmp-ns" : ""
+            cells +=
+              `<td class="num ins-cmp-first">${esc(r.cells[at])}</td>` +
+              `<td class="num">${esc(r.cells[at + 1])}</td>` +
+              `<td class="num ins-cmp-diff${cls}">${diff}</td>` +
+              `<td class="num${cls}">${pv}</td>`
+          })
+          html += `<tr class="ins-table-${esc(r.kind)}${r.aside ? " ins-cmp-aside" : ""}">
+            <th scope="row" title="${esc(rowTitle)}">${esc(r.label)}${tag}</th>${cells}</tr>`
         }
         html += `</tbody></table></div>`
-        if (table.verdicts.length) {
-          html += `<ul class="ins-cmp-verdicts">${table.verdicts
-            .map((v) => `<li class="${v.significant ? "sig" : ""}">${esc(v.text)}</li>`)
-            .join("")}</ul>`
-        }
+        html += `<details class="ins-cmp-how"><summary>How this is counted</summary>
+          <p>${esc(insT(INS_COMPARE_NOTE))}</p></details>`
         return html
       }
 
@@ -38596,7 +38757,7 @@
             insData && insData.comparePending && cmp
               ? `<span class="ins-keybar-note"><span class="mini-spinner"></span> Reading…
                  <button class="ins-act" onclick="insCmpCancelRead()">Cancel</button></span>`
-              : `<span class="ins-keybar-note">Counts conversations, in both readings</span>`
+              : `<span class="ins-keybar-note">Counted per conversation</span>`
           }
         </div>`
       }

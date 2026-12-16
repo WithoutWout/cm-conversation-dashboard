@@ -1243,9 +1243,15 @@ two-point gap was noise.
   approximation does not hold there, and a printed p-value would read as an
   answer. A difference is bold when p < 0.05, muted otherwise.
 - **The verdicts are sentences** ("B · escalation = livechat: 9.00% against
-  12.00% for A — 3.00 pp lower, unlikely to be chance (p = 0.029)"): a list under
-  the table on screen, and appended to the card note in every export, because a
-  pasted table of percentages without them invites reading every gap as real.
+  12.00% for A — 3.00 pp lower, unlikely to be chance (p = 0.029)"). On screen
+  they lead the card, one line per outcome and slice with a *Real difference* /
+  *Could be chance* / *Too few to tell* badge — the answer before the numbers
+  behind it; the card's own note is one line, and the method sits under *How this
+  is counted*. In every export they are appended to the note, because a pasted
+  table of percentages without them invites reading every gap as real.
+- **Several values and Not set are muted and italic**, with a tooltip saying they
+  are shown and never compared. In each difference cell the interval is a second,
+  smaller line, so the column stays narrow.
 - **One table object, every rendering**, as Segments: `insCompareTable` returns
   `{headers, groups, rows, verdicts, base}` in the shape `insTableTsv`,
   `insReportTableHtml` and the export preview already read. On screen each
