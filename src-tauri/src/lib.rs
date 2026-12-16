@@ -8978,6 +8978,19 @@ fn conversation_compare(
     outcomes: &[InsightCompareOutcome],
     with_keys: bool,
 ) -> Result<InsightCompare, String> {
+    compare_prepare(conn, args, split, outcomes)?;
+    compare_summary(conn, outcomes.len(), with_keys)
+}
+
+/// Fill `insight_compare_split` (which slice each conversation is in) and
+/// `insight_compare_hits` (which outcomes it had). Shared by the table and the
+/// trend, so the two cannot disagree about who is in a slice.
+fn compare_prepare(
+    conn: &Connection,
+    args: &GetSessionsArgs,
+    split: &InsightCompareSplit,
+    outcomes: &[InsightCompareOutcome],
+) -> Result<(), String> {
     if outcomes.len() > INSIGHT_COMPARE_MAX_OUTCOMES {
         return Err(format!("At most {INSIGHT_COMPARE_MAX_OUTCOMES} outcomes."));
     }
@@ -9055,8 +9068,18 @@ WHERE f.session_uuid IN (SELECT session_uuid FROM insight_sessions)"#,
         );
         conn.execute(&sql, refs.as_slice()).map_err(insight_err)?;
     }
+    Ok(())
+}
 
-    let n_out = outcomes.len();
+fn compare_drop(conn: &Connection) {
+    let _ = conn.execute_batch(
+        "DROP TABLE IF EXISTS temp.insight_compare_split;\
+         DROP TABLE IF EXISTS temp.insight_compare_hits;",
+    );
+}
+
+/// The table, over what `compare_prepare` filled.
+fn compare_summary(conn: &Connection, n_out: usize, with_keys: bool) -> Result<InsightCompare, String> {
     let hits_for = |where_sql: &str, p: &[&dyn ToSql]| -> Result<(i64, Vec<i64>), String> {
         let conversations: i64 = conn
             .query_row(
@@ -9140,10 +9163,7 @@ WHERE f.session_uuid IN (SELECT session_uuid FROM insight_sessions)"#,
     } else {
         (Vec::new(), Vec::new())
     };
-    let _ = conn.execute_batch(
-        "DROP TABLE IF EXISTS temp.insight_compare_split;\
-         DROP TABLE IF EXISTS temp.insight_compare_hits;",
-    );
+    compare_drop(conn);
     Ok(InsightCompare {
         total,
         rows,
@@ -9154,6 +9174,114 @@ WHERE f.session_uuid IN (SELECT session_uuid FROM insight_sessions)"#,
         context_keys,
         metadata_keys,
     })
+}
+
+/// One slice in one UTC hour: the conversations that started then, and how
+/// many of them had each outcome. The renderer folds hours into days in the
+/// display timezone, as it does for Volume — no SQL here knows a timezone.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InsightCompareTrendRow {
+    /// `YYYY-MM-DDTHH` of the conversation's first interaction, UTC.
+    hour: String,
+    /// The slice, case-folded as the table groups it.
+    value: String,
+    conversations: i64,
+    hits: Vec<i64>,
+}
+
+/// The Compare slices over time, for the line graph — read only when asked
+/// for. Conversations that carried several values are left out, as they are
+/// from every compared row of the table.
+fn conversation_compare_trend(
+    conn: &Connection,
+    args: &GetSessionsArgs,
+    split: &InsightCompareSplit,
+    outcomes: &[InsightCompareOutcome],
+) -> Result<Vec<InsightCompareTrendRow>, String> {
+    compare_prepare(conn, args, split, outcomes)?;
+    let mut by: BTreeMap<(String, String), (i64, Vec<i64>)> = BTreeMap::new();
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT substr(s.first_ts, 1, 13) AS hr, c.grp, COUNT(*) \
+                 FROM insight_sessions s JOIN insight_compare_split c ON c.session_uuid = s.session_uuid \
+                 WHERE c.mixed = 0 GROUP BY hr, c.grp",
+            )
+            .map_err(insight_err)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+            .map_err(insight_err)?;
+        for row in rows {
+            let (hr, grp, n) = row.map_err(insight_err)?;
+            by.insert((hr, grp), (n, vec![0; outcomes.len()]));
+        }
+    }
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT substr(s.first_ts, 1, 13) AS hr, c.grp, h.outcome, COUNT(*) \
+                 FROM insight_sessions s JOIN insight_compare_split c ON c.session_uuid = s.session_uuid \
+                 JOIN insight_compare_hits h ON h.session_uuid = s.session_uuid \
+                 WHERE c.mixed = 0 GROUP BY hr, c.grp, h.outcome",
+            )
+            .map_err(insight_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+            })
+            .map_err(insight_err)?;
+        for row in rows {
+            let (hr, grp, o, n) = row.map_err(insight_err)?;
+            if let Some((_, hits)) = by.get_mut(&(hr, grp)) {
+                if let Some(slot) = hits.get_mut(o as usize) {
+                    *slot = n;
+                }
+            }
+        }
+    }
+    compare_drop(conn);
+    Ok(by
+        .into_iter()
+        .map(|((hour, value), (conversations, hits))| InsightCompareTrendRow { hour, value, conversations, hits })
+        .collect())
+}
+
+/// The Compare line graph's data. `None` means the read was cancelled.
+#[tauri::command]
+async fn get_insight_compare_trend(
+    db_state: State<'_, SharedDbState>,
+    args: GetSessionsArgs,
+    unit: Option<String>,
+    split: InsightCompareSplit,
+    outcomes: Option<Vec<InsightCompareOutcome>>,
+) -> Result<Option<Vec<InsightCompareTrendRow>>, String> {
+    let db = db_state.inner().clone();
+    let outcomes = outcomes.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = db.lock().map_err(|e| e.to_string())?;
+        let DbState { conn, insight_scope, .. } = &mut *state;
+        let conn = conn.as_ref().ok_or("No database open.")?;
+        let out = resolve_insight_scope(conn, &args, InsightUnit::parse(unit.as_deref()), insight_scope)
+            .and_then(|_| {
+                let out = conversation_compare_trend(conn, &args, &split, &outcomes);
+                insight_scope.restamp(conn);
+                out
+            });
+        if let Err(e) = &out {
+            if e == INSIGHTS_CANCELLED || e.starts_with("Insights query error") {
+                let _ = conn.execute_batch(INSIGHT_DROP_TEMP);
+                insight_scope.clear();
+            }
+        }
+        match out {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e == INSIGHTS_CANCELLED => Ok(None),
+            Err(e) => Err(e),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The Compare table: the search split by one key, and per slice how many
@@ -13515,6 +13643,7 @@ pub fn run() {
             get_insight_tag_values,
             get_insight_segments,
             get_insight_compare,
+            get_insight_compare_trend,
             export_conversations_for_ai,
             cancel_db_query,
             get_session_interactions,
@@ -18518,6 +18647,16 @@ mod insights {
         assert_eq!(c.total.conversations, 1);
         assert_eq!(c.rows.len(), 1);
         assert_eq!(c.rows[0].hits, vec![0, 1]);
+
+        // The trend counts the same compared slices, by the hour each
+        // conversation started — every seeded turn is 2026-06-01 09:00.
+        resolve_insight_scope(&conn, &args, InsightUnit::Conversations, &mut cache).expect("scope");
+        let t = conversation_compare_trend(&conn, &args, &split, &outcomes).expect("trend");
+        assert!(t.iter().all(|r| r.hour == "2026-06-01T09"));
+        let b = t.iter().find(|r| r.value == "b").expect("b");
+        assert_eq!((b.conversations, b.hits.clone()), (3, vec![1, 0]));
+        assert_eq!(t.iter().map(|r| r.conversations).sum::<i64>(), 5, "the mixed one and the unset one are left out");
+        resolve_insight_scope(&conn, &narrowed, InsightUnit::Conversations, &mut cache).expect("scope");
 
         // Before a key is chosen the read is for the picker's key lists.
         let none = InsightCompareSplit { kind: "none".into(), name: String::new() };

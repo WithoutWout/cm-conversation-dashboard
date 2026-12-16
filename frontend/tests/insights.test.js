@@ -68,6 +68,11 @@ const EXPORTS = [
   "insCompareTable",
   "insCmpLoad",
   "insCmpOutcomeName",
+  "insTableClipHtml",
+  "insCmpTrendFold",
+  "insCmpTrendSpec",
+  "insMultiLineChart",
+  "insMultiLineTsv",
   "insTimeSeries",
   "insSetDisplayZone",
   "insZone",
@@ -120,6 +125,11 @@ const EXPORTS = [
   "INS_LABEL_DEFAULTS",
 ]
 const {
+  insCmpTrendFold,
+  insCmpTrendSpec,
+  insMultiLineChart,
+  insMultiLineTsv,
+  insTableClipHtml,
   insNormCdf,
   insCmpStats,
   insCompareTable,
@@ -2320,6 +2330,59 @@ test("the stored Compare setup is read field by field", () => {
   assert.deepStrictEqual(insCmpLoad(null), { split: null, outcomes: [], base: "" })
   assert.strictEqual(insCmpOutcomeName({ query: 'ctx:"Channel"="*"' }), "Channel = any value")
   assert.strictEqual(insCmpOutcomeName({ query: "parkeren AND entity:ticket" }), "parkeren AND entity:ticket")
+})
+
+
+test("a table copied as a table carries its title, note and every row", () => {
+  const cmp = {
+    total: { conversations: 211, hits: [27] },
+    rows: [
+      { label: "B", conversations: 98, hits: [19] },
+      { label: "A <x>", conversations: 113, hits: [8] },
+    ],
+    mixed: { conversations: 0, hits: [0] },
+    notSet: { conversations: 0, hits: [0] },
+    foldedValues: 0,
+    foldedConversations: 0,
+  }
+  const table = insCompareTable(cmp, [{ label: "escalation = livechat" }], "", "abVariant")
+  const html = insTableClipHtml({ title: "Compare by abVariant", note: "Per conversation.", table })
+  assert.ok(html.includes("Compare by abVariant") && html.includes("Per conversation."))
+  assert.strictEqual((html.match(/<table/g) || []).length, 1)
+  assert.ok(html.includes("A &lt;x&gt;") && !html.includes("A <x>"), "labels are escaped")
+  // Header row plus Total, A and B.
+  assert.strictEqual((html.match(/<tr>/g) || []).length, 1 + 3)
+  assert.ok(html.includes("19.39%"))
+})
+
+
+test("the Compare line graph folds UTC hours into display days, one line per value", () => {
+  const rows = [
+    // 23:00 UTC on the 14th is the 15th in Amsterdam.
+    { hour: "2026-12-14T23", value: "a", conversations: 10, hits: [1] },
+    { hour: "2026-12-15T09", value: "a", conversations: 10, hits: [3] },
+    { hour: "2026-12-15T09", value: "b", conversations: 20, hits: [2] },
+    { hour: "2026-12-17T09", value: "b", conversations: 5, hits: [5] },
+    { hour: "2026-12-15T09", value: "c", conversations: 99, hits: [99] },
+  ]
+  const fold = insCmpTrendFold(rows, ["A", "B"], 1, "Europe/Amsterdam")
+  assert.deepStrictEqual(fold.days, ["2026-12-15", "2026-12-16", "2026-12-17"], "an empty day is kept")
+  assert.deepStrictEqual(fold.at("2026-12-15").n, [20, 20], "a value not compared is left out")
+  assert.deepStrictEqual(fold.at("2026-12-15").x, [[4], [2]])
+  const spec = insCmpTrendSpec(fold, ["A", "B"], 0, "escalation = livechat")
+  const theme = { ...INS_THEME_EXPORT, cat: ["#112233", "#445566"] }
+  const { svg } = insMultiLineChart(spec, theme)
+  assert.strictEqual((svg.match(/<\/svg>/g) || []).length, 1)
+  assert.ok(svg.includes("#112233") && svg.includes("#445566"), "lines take the palette's accents")
+  // A's line breaks on the 16th and 17th, where it had no conversations: one
+  // segment of one point. B has two separate points: two segments.
+  const paths = svg.match(/<path d="[^"]*"/g) || []
+  assert.strictEqual(paths.length, 2)
+  assert.strictEqual((paths[1].match(/M/g) || []).length, 2, "no line is drawn across a day without data")
+  const tsv = insMultiLineTsv(spec).split("\n")
+  assert.strictEqual(tsv.length, 1 + 3)
+  assert.strictEqual(tsv[1], "2026-12-15\t20\t4\t20.00\t20\t2\t10.00")
+  assert.strictEqual(tsv[2], "2026-12-16\t0\t0\t\t0\t0\t")
 })
 
 console.log(failures ? "\n" + failures + " failing" : "\nall insights tests passed")

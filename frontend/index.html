@@ -11209,6 +11209,12 @@
         color: var(--accent);
         border-color: var(--accent);
       }
+      /* The Compare line graph is drawn in the export palette on screen, so
+         it sits on that palette's surface, framed like the export preview. */
+      .ins-chart-themed {
+        border-radius: 8px;
+        padding: 6px;
+      }
       .ins-cmp-how {
         margin-top: 10px;
         font-size: 0.7rem;
@@ -15373,6 +15379,8 @@
             invoke("get_insight_tag_values", { args, unit, kind, name }),
           getInsightSegments: (args, unit, breakdowns, withKeys, totalOnly) =>
             invoke("get_insight_segments", { args, unit, breakdowns, withKeys, totalOnly: !!totalOnly }),
+          getInsightCompareTrend: (args, unit, split, outcomes) =>
+            invoke("get_insight_compare_trend", { args, unit, split, outcomes }),
           getInsightCompare: (args, unit, split, outcomes, withKeys) =>
             invoke("get_insight_compare", { args, unit, split, outcomes, withKeys }),
           getConversationInsights: (args, unit, sections) =>
@@ -34509,6 +34517,7 @@
           if (sp.kind === "area") return insAreaChart(sp, theme)
           if (sp.kind === "line") return insAreaChart({ ...sp, fill: false }, theme)
           if (sp.kind === "donut") return insDonutChart(sp, theme)
+          if (sp.kind === "multiline") return insMultiLineChart(sp, theme)
           return insColumnChart(sp, theme)
         }
         if (!spec.caption || !spec.caption.length) return draw(spec)
@@ -34591,6 +34600,7 @@
       /// every chart here: no value on this dashboard is reachable only by
       /// looking at a colour.
       function insChartTsv(spec) {
+        if (spec.kind === "multiline") return insMultiLineTsv(spec)
         const unit = spec.unit || "conversations"
         const head = (h) => h.charAt(0).toUpperCase() + h.slice(1)
         // The weekend is a band and a tick colour on the picture; in a
@@ -35643,6 +35653,28 @@
             table: cmpTable,
             compare: true,
           })
+          // The line graph, once asked for and once it describes this table.
+          const tr = d.compareTrend
+          if (insCmpTrendOn && tr && tr.sig === d.compareSig && (cmp.outcomes || []).length) {
+            const values = cmpTable.rows.filter((r) => r.canBase).map((r) => r.label)
+            const fold = insCmpTrendFold(tr.rows, values, cmp.outcomes.length, zone || insZone())
+            if (fold.days.length) {
+              cmp.outcomes.forEach((o, i) => {
+                cards.push({
+                  section: "Compare",
+                  id: "compareTrend" + i,
+                  title: insT("{o} per day, by {key}", { o: o.label, key: insCmpSplitLabel(cmp.split) }),
+                  note: insT(
+                    "Share of each value's conversations that had it, by the day they started. Conversations with several values are left out.",
+                  ),
+                  spec: insCmpTrendSpec(fold, values, i, o.label),
+                  // Drawn in the export palette on screen too, so what is on
+                  // screen is what a copy or a saved PNG will look like.
+                  themed: true,
+                })
+              })
+            }
+          }
         }
         return cards
       }
@@ -36040,6 +36072,8 @@
         // mode restored on open is a table full of controls nobody asked for.
         insSegEditing = false
         insSegNaming = false
+        // The Compare line graph is drawn on request only, never on open.
+        insCmpTrendOn = false
         overlay.classList.add("open")
         // Deliberately no read. Opening used to fire every aggregate at once,
         // so the first thing this modal did was make the user wait for charts
@@ -38724,6 +38758,211 @@
         return html
       }
 
+      // ── Compare over time ────────────────────────────────────────────
+      //
+      // A line per compared value, per outcome: the share of that value's
+      // conversations that had the outcome, per day they started. Read only
+      // when asked for — the Line graph button — and never on open.
+
+      /// Off on every open: the graph is drawn only on request.
+      let insCmpTrendOn = false
+
+      /// Fold the backend's UTC hours into days of the display timezone, for
+      /// the compared values only (several values and not set are left out,
+      /// as from every compared row). Days without a conversation are kept, so
+      /// the axis is a calendar and a gap is visible.
+      function insCmpTrendFold(rows, values, nOut, zone) {
+        const keyOf = (l) => String(l === "(empty)" ? "" : l).toLowerCase()
+        const want = new Map(values.map((v, i) => [keyOf(v), i]))
+        const byDay = new Map()
+        for (const r of rows || []) {
+          const i = want.get(String(r.value))
+          if (i == null) continue
+          const hr = String(r.hour || "")
+          const day = insZoneDayOf(hr.slice(0, 10) + "T" + hr.slice(11, 13) + ":00:00", zone)
+          let e = byDay.get(day)
+          if (!e) {
+            e = { n: values.map(() => 0), x: values.map(() => new Array(nOut).fill(0)) }
+            byDay.set(day, e)
+          }
+          e.n[i] += r.conversations || 0
+          for (let o = 0; o < nOut; o++) e.x[i][o] += (r.hits || [])[o] || 0
+        }
+        const days = insFillDays(
+          [...byDay.keys()].sort().map((label) => ({ label, count: 0 })),
+        ).map((d) => d.label)
+        return { days, at: (day) => byDay.get(day) }
+      }
+
+      /// One outcome's line graph spec.
+      function insCmpTrendSpec(fold, values, o, outcomeLabel) {
+        const days = fold.days
+        const oneYear = days.length && days[0].slice(0, 4) === days[days.length - 1].slice(0, 4)
+        return {
+          kind: "multiline",
+          width: 960,
+          labels: days,
+          ticks: days.map((d) => insFmtDay(d, oneYear, insLabelOpts.dateFmt)),
+          axisLabel: insT("Day"),
+          outcome: outcomeLabel,
+          series: values.map((v, i) => ({
+            name: v,
+            n: days.map((d) => (fold.at(d) ? fold.at(d).n[i] : 0)),
+            x: days.map((d) => (fold.at(d) ? fold.at(d).x[i][o] : 0)),
+          })),
+        }
+      }
+
+      /// Several lines over one calendar axis, coloured from the palette's
+      /// accents in order — on an export, the accents set in Insights
+      /// settings. A day a value had no conversations is a break in its line,
+      /// never a zero.
+      function insMultiLineChart(spec, theme) {
+        const days = spec.labels || []
+        const series = spec.series || []
+        const w = spec.width || INS_ROW_W
+        const padL = 46
+        const padR = 14
+        const padT = 34
+        const padB = 26
+        const plotH = spec.plotHeight || 190
+        const h = padT + plotH + padB + (spec.padBottom || 0)
+        const plotW = w - padL - padR
+        const cat = theme.cat && theme.cat.length ? theme.cat : [theme.series]
+        const color = (k) => cat[k % cat.length]
+        const share = (s, i) => (s.n[i] ? (s.x[i] / s.n[i]) * 100 : null)
+        let max = 0
+        for (const s of series) {
+          days.forEach((_, i) => {
+            const v = share(s, i)
+            if (v != null && v > max) max = v
+          })
+        }
+        const ticks = insNiceTicks(Math.max(1, max), 4)
+        const top = Math.max(max, ticks[ticks.length - 1] || max) || 1
+        const y0 = padT + plotH
+        const xAt = (i) => padL + (days.length <= 1 ? plotW / 2 : (i / (days.length - 1)) * plotW)
+        const yAt = (v) => y0 - (v / top) * plotH
+        const pct = (v) => insDec((Math.round(v * 10) / 10).toFixed(1)) + (insCurLang === "de" ? " %" : "%")
+        let out = insOpen(w, h, theme)
+        // The legend, top left: a line per value is only readable named.
+        let lx = padL
+        series.forEach((s, k) => {
+          out += `<rect x="${lx.toFixed(2)}" y="11" width="12" height="3" rx="1.5" fill="${insAttr(color(k))}"/>`
+          out += insText(lx + 17, 16, s.name, { fill: theme.ink, size: 11 })
+          lx += 17 + insTextWidth(s.name, 11) + 20
+        })
+        for (const t of ticks) {
+          const y = yAt(t)
+          out += insLine(padL, y, padL + plotW, y, theme.grid)
+          out += insText(padL - 6, y + 3.5, pct(t), { fill: theme.muted, size: 10, anchor: "end" })
+        }
+        out += insLine(padL, y0, padL + plotW, y0, theme.axis)
+        series.forEach((s, k) => {
+          let d = ""
+          let pen = false
+          days.forEach((_, i) => {
+            const v = share(s, i)
+            if (v == null) {
+              pen = false
+              return
+            }
+            d += (pen ? " L" : " M") + xAt(i).toFixed(2) + " " + yAt(v).toFixed(2)
+            pen = true
+          })
+          if (d) {
+            out += `<path d="${d.trim()}" fill="none" stroke="${insAttr(
+              color(k),
+            )}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
+          }
+          if (days.length <= 60) {
+            days.forEach((_, i) => {
+              const v = share(s, i)
+              if (v == null) return
+              out += `<circle cx="${xAt(i).toFixed(2)}" cy="${yAt(v).toFixed(2)}" r="2.6" fill="${insAttr(
+                color(k),
+              )}" stroke="${insAttr(theme.surface)}" stroke-width="1.2"/>`
+            })
+          }
+        })
+        const every = Math.max(1, Math.ceil(days.length / 8))
+        const slot = plotW / Math.max(1, days.length)
+        days.forEach((day, i) => {
+          if (i % every === 0 || i === days.length - 1) {
+            out += insText(xAt(i), y0 + 15, (spec.ticks || [])[i] || day, {
+              fill: theme.muted,
+              size: 9,
+              anchor: days.length === 1 ? "middle" : i === 0 ? "start" : i === days.length - 1 ? "end" : "middle",
+            })
+          }
+          const tip =
+            ((spec.ticks || [])[i] || day) +
+            " — " +
+            series
+              .map((s) => {
+                const v = share(s, i)
+                return s.name + " " + (v == null ? "—" : pct(v) + " (" + insNum(s.x[i]) + "/" + insNum(s.n[i]) + ")")
+              })
+              .join(" · ")
+          out += insHit(Math.max(0, xAt(i) - slot / 2), padT, slot, plotH, tip)
+        })
+        return { svg: out + "</svg>", width: w, height: h }
+      }
+
+      /// The line graph's numbers: per day, per value, the conversations, how
+      /// many had the outcome and the share.
+      function insMultiLineTsv(spec) {
+        const series = spec.series || []
+        const head = [spec.axisLabel || insT("Day")]
+        for (const s of series) {
+          head.push(s.name + ": " + insT("Conversations"), s.name + ": " + spec.outcome, s.name + ": %")
+        }
+        const rows = [head.join("\t")]
+        ;(spec.labels || []).forEach((day, i) => {
+          const cells = [day]
+          for (const s of series) {
+            cells.push(String(s.n[i] || 0), String(s.x[i] || 0), s.n[i] ? ((s.x[i] / s.n[i]) * 100).toFixed(2) : "")
+          }
+          rows.push(cells.join("\t"))
+        })
+        return rows.join("\n")
+      }
+
+      function insCmpToggleTrend() {
+        insCmpTrendOn = !insCmpTrendOn
+        insEnsureCompareTrend()
+        insRenderBody()
+      }
+
+      function insEnsureCompareTrend() {
+        const d = insData
+        if (!d || !insCmpTrendOn || !insSections.compare || !insCmp.split || !insCmp.outcomes.length) return
+        if (d.compareTrendPending) return
+        if (d.compareTrend && d.compareTrend.sig === insCmpSig()) return
+        insLoadCompareTrend(d, insLoadSeq)
+      }
+
+      async function insLoadCompareTrend(d, seq) {
+        const sig = insCmpSig()
+        d.compareTrendPending = true
+        try {
+          const rows = await window.backend.getInsightCompareTrend(
+            insArgs,
+            insUnit,
+            insCmp.split,
+            insCmp.outcomes.map((o) => ({ query: o.query || null, filter: o.filter || null })),
+          )
+          if (seq !== insLoadSeq || insData !== d) return
+          if (rows) d.compareTrend = { sig, rows }
+          d.compareTrendError = null
+        } catch (e) {
+          if (seq !== insLoadSeq || insData !== d) return
+          d.compareTrendError = String(e)
+        }
+        d.compareTrendPending = false
+        insRenderBody()
+      }
+
       /// The bar above the table: what it is split by, and the outcomes.
       function insCmpBar() {
         const cmp = insData && insData.compare
@@ -38751,6 +38990,20 @@
                   <span class="ins-keypick-name">Add an outcome</span>
                   <span class="ins-keypick-caret">&#9662;</span>
                 </button>`
+              : ""
+          }
+          ${
+            insCmp.split && insCmp.outcomes.length
+              ? `<button class="ins-act${insCmpTrendOn ? " on" : ""}" onclick="insCmpToggleTrend()"
+                  title="${insCmpTrendOn ? "Hide the line graph" : "Draw each value's share per day as a line graph, in the colours set in Insights settings"}">
+                  ${insCmpTrendOn ? "Hide line graph" : "Line graph"}</button>`
+              : ""
+          }
+          ${
+            insData && insData.compareTrendPending
+              ? `<span class="ins-keybar-note"><span class="mini-spinner"></span> Reading the line graph…</span>`
+              : insData && insData.compareTrendError && insCmpTrendOn
+              ? `<span class="ins-keybar-note">Could not read the line graph. ${esc(insData.compareTrendError)}</span>`
               : ""
           }
           ${
@@ -38838,6 +39091,7 @@
       function insCmpChanged() {
         insSaveCmp()
         insEnsureCompare()
+        insEnsureCompareTrend()
         insRenderBody()
       }
 
@@ -39069,6 +39323,10 @@
           ? insCompareTableHtml(card.table)
           : card.table
           ? insSegEditBar(card.table) + insSegmentTableHtml(card.table, insSegEditing)
+          : card.themed
+          ? `<div class="ins-chart ins-chart-themed" style="background:${esc(insExportTheme().surface)}">${
+              insRenderChart(card.spec, insExportTheme()).svg
+            }</div>`
           : `<div class="ins-chart">${
               insRenderChart(card.spec, INS_THEME_SCREEN).svg
             }</div>`
@@ -39825,14 +40083,16 @@
           <div class="ins-export-group">
             <h4>Numbers</h4>
             <div class="ins-export-row">
-              <button class="btn-primary" onclick="insExportChartData('tsv', false)">Copy TSV</button>
+              <button class="btn-primary" onclick="insExportTableRich()">Copy as table</button>
+              <button class="btn-secondary" onclick="insExportChartData('tsv', false)">Copy TSV</button>
               <button class="btn-secondary" onclick="insExportChartData('md', false)">Copy Markdown</button>
               <button class="btn-secondary" onclick="insExportChartData('csv', true)">Save CSV…</button>
               <button class="btn-secondary" onclick="insExportChartData('tsv', true)">Save TSV…</button>
               <p class="hint">
-                TSV pastes into a spreadsheet as cells, one block per breakdown
-                with its heading on its own row — the shape the hand-built
-                version already has.
+                Copy as table pastes a formatted table, with its title and note,
+                into an email, a document or Slack — and as cells into a
+                spreadsheet. TSV pastes plain cells, one block per breakdown
+                with its heading on its own row.
               </p>
             </div>
           </div>`
@@ -40023,6 +40283,41 @@
             text,
           ),
           format.toUpperCase(),
+        )
+      }
+
+      /// One table card as a formatted table: its title, its note and the
+      /// table, as HTML, with the TSV beside it as the plain-text flavour — so
+      /// an email or a document gets the table and a spreadsheet still gets
+      /// cells. The same `insReportTableHtml` the dashboard report uses, so a
+      /// table copied alone and the same table in the report are one thing.
+      function insTableClipHtml(card) {
+        const C = { ink: "#111827", muted: "#6b7280", grid: "#e8eaee" }
+        return (
+          `<div style="${INS_MAIL_FONT}color:${C.ink}">` +
+          `<div style="font-size:14px;font-weight:700;margin:0 0 2px">${esc(card.title)}</div>` +
+          (card.note
+            ? `<div style="font-size:11px;color:${C.muted};margin:0 0 8px;max-width:720px">${esc(card.note)}</div>`
+            : "") +
+          insReportTableHtml(card.table, C) +
+          `</div>`
+        )
+      }
+
+      function insExportTableRich() {
+        const card = insExportCardFor(insExportCardId)
+        if (!card || !card.table) return
+        const { html, tsv } = insWithLang(insExportLang, () => ({
+          html: insTableClipHtml(card),
+          tsv: insTableTsv(card.table),
+        }))
+        insWriteClipboard(
+          [
+            ["text/html", new Blob([html], { type: "text/html" })],
+            ["text/plain", new Blob([tsv], { type: "text/plain" })],
+          ],
+          "“" + card.title + "” copied as a table",
+          tsv,
         )
       }
 

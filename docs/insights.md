@@ -1261,6 +1261,36 @@ two-point gap was noise.
   not the chips on screen, so an outcome added while a read is out never labels
   numbers that were not counted for it.
 
+### Compare over time, on request
+
+**Line graph** in the Compare bar draws one chart per outcome: a line per compared
+value, the share of its conversations that had the outcome, per day they started.
+It is **read only when asked for** and off again on every open
+(`insCmpTrendOn`): it is a second read, and most questions are answered by the
+table.
+
+- `get_insight_compare_trend` reuses `compare_prepare`, so the lines and the
+  table cannot disagree about who is in a slice, and returns one row per **UTC
+  hour** × value (`substr(first_ts, 1, 13)`). The renderer folds hours into days
+  of the display timezone (`insCmpTrendFold`), as Volume does — no SQL here knows
+  a timezone. Several values and Not set are left out, as from every compared row.
+- **A day a value had no conversations is a break in its line, never a zero**;
+  the axis keeps every calendar day (`insFillDays`), so the gap is visible.
+- **Drawn in the export palette on screen too** (`themed` cards render with
+  `insExportTheme()` on its own surface), the lines in the palette's accents in
+  order. What is on screen is what Copy PNG, Save PNG or SVG produce; the chart
+  goes through the ordinary chart export, caption included.
+- Its numbers (`insMultiLineTsv`): per day, per value, conversations, how many had
+  the outcome, and the share.
+
+### Copy as table
+
+Every table card's export (Segments and Compare) leads with **Copy as table**:
+its title, its note and the table as HTML — `insReportTableHtml`, the same table
+the dashboard report carries — with the TSV beside it as the plain-text flavour,
+so an email, a document or Slack gets a formatted table and a spreadsheet still
+gets cells (`insTableClipHtml`, `insExportTableRich`).
+
 ## The chooser
 
 Opening Insights used to fire every aggregate at once. On a wide search that is
