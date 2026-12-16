@@ -1185,6 +1185,141 @@ The name column absorbs all the slack so the six numeric columns pack together:
 distributed evenly they sit a hand's width apart, and comparing a figure with
 the one two rows down becomes a saccade rather than a glance.
 
+## The dashboard's own date range
+
+The **Dates** chip in the header is a button (always there; "All dates" when the
+search has none). It opens the shared two-month calendar — imported and partly
+imported days marked, the shared quick ranges (`CAL_PRESETS`), **All dates**, and
+**Search's dates** once the range has been moved — in the display timezone.
+
+- **A new range is a new result set, not a filter on the old one.** `insSetRange`
+  replaces `insArgs` (it is never mutated) and recomputes `insArgsSig`, so the
+  Rust scope cache and the payload cache follow on their own. A built dashboard
+  is read again — the same sections, the same unit; in the chooser nothing is
+  read, and the hero count shows "–" until it is built, because the search's
+  count no longer describes it.
+- **The Conversations search keeps its own dates.** The chip turns accent when
+  the dashboard is off the search's dates and says so in its tooltip.
+- The calendar stays open on a pick, so it can be adjusted; Escape or a click
+  outside closes it, and Escape closes it before it closes Insights.
+- Day marking is `calCoverageDay`, shared with the Analysis calendar.
+- **Hours.** Under the calendar, *From HH:00 on <day> until HH:00 on <day>*
+  (`insCalHoursHtml`): the start is the start of an hour (0–23), the end the hour
+  the range runs up to (1–24), stored inclusive as `HH-1:59:59` like every
+  other end bound (`insRangeBounds`, read back by `insRangeHours`). Whole days
+  are 0 and 24 and are exactly the bounds the Conversations picker writes, so a
+  whole-day range still reads as the search's own. Picking other days keeps the
+  hours; a quick range or **Whole days** resets them. On a single day an end at
+  or before the start is refused with a note rather than swapped. The chip names
+  hours only when the range does not run whole days, and so do the export
+  captions, which read the same chip. A date-only bound has no hour to read.
+
+## Compare
+
+"Did variant B need live chat less often than variant A?" Segments compares
+slices on five fixed measures; **Compare** splits the result by one key and
+reads, per slice, the share of its conversations that had an **outcome the user
+names** — with the difference from a baseline slice and whether it is more than
+chance. It exists because the only route before was two Context reads (with and
+without a `meta:` chip) and a division by hand, with nothing to say whether a
+two-point gap was noise.
+
+`get_insight_compare(args, unit, split, outcomes, withKeys)` →
+`conversation_compare` in `lib.rs`; `insCompareTable` and the rest of the
+`insCmp*` block in `index.html`. Its setup is `cm-insights-compare`.
+
+- **Conversations, in both readings.** An A/B variant is assigned to a
+  conversation and "needed live chat" is something a conversation did; counting
+  turns would weight a long conversation as many. The unit is passed through
+  only to keep the scope cache aligned, as Segments does.
+- **A slice is the conversations whose *only* value of the key is that one**
+  (`context_index` / `metadata_index`, per conversation, values folded with
+  `LOWER`, name `COLLATE NOCASE`, as everywhere in Insights). A conversation
+  that carried several values is its own row, **Several values**, and is never
+  compared: counted under both it would put the same escalation on both sides
+  of the comparison. Conversations without the key are **Not set**. Culture is
+  the conversation's culture, one per conversation.
+- **An outcome is a search of its own**, met against `insight_sessions`: its
+  expression and/or pill over the search's date range, with the search's text
+  settings (`compare_outcome_args`). The search's other filters are not
+  repeated — the intersection already carries them. So `meta:"escalation"="livechat"`
+  means "some answer in this conversation carried it", and a text outcome means
+  "some turn said it", whatever turn the search itself matched. Pills are
+  checked against the Conversations bar's list in Rust; at most six outcomes
+  (`INSIGHT_COMPARE_MAX_OUTCOMES`), each one search.
+- **The picker offers** the pills, every metadata and context value (the
+  Conversations tag filter's own lists, `CTX_KINDS`, loaded on first open), and
+  whatever is typed as an expression. Typed text that already looks like a chip
+  goes first so Enter takes it; plain words go last so Enter still takes the
+  value they filtered to. Rows are picked by index (`insCmpPickRows`) so an
+  expression full of quotes never travels through an `onclick`.
+- **Before a key is chosen** the read is `split.kind = "none"`: it returns the
+  key lists the split picker offers (`insight_segment_keys`, read once per
+  payload as Segments does) and every conversation as Not set.
+- **Up to 12 values** (`INSIGHT_COMPARE_VALUES`), the rest folded into a
+  stated line. A comparison of more slices is a distribution, which the Context
+  and Metadata sections draw.
+- **Values are in natural order** (`localeCompare`, numeric), not by size — an
+  A/B table that put B on top because B was larger this week changes shape
+  between weeks. The first value is the baseline until another is chosen
+  ("make baseline", on hover); choosing one is arithmetic on the numbers on
+  screen, never a read, so it is not in `insCmpSig`.
+- **The statistics are in the renderer and pure** (`insCmpStats`): the
+  difference in shares with its unpooled 95% interval, and a two-sided
+  two-proportion z-test on the pooled share (`insNormCdf`, Abramowitz & Stegun
+  7.1.26). **Under five conversations with or without the outcome on either
+  side the test is not run** and the cell says "too few" — the normal
+  approximation does not hold there, and a printed p-value would read as an
+  answer. A difference is bold when p < 0.05, muted otherwise.
+- **The verdicts are sentences** ("B · escalation = livechat: 9.00% against
+  12.00% for A — 3.00 pp lower, unlikely to be chance (p = 0.029)"). On screen
+  they lead the card, one line per outcome and slice with a *Real difference* /
+  *Could be chance* / *Too few to tell* badge — the answer before the numbers
+  behind it; the card's own note is one line, and the method sits under *How this
+  is counted*. In every export they are appended to the note, because a pasted
+  table of percentages without them invites reading every gap as real.
+- **Several values and Not set are muted and italic**, with a tooltip saying they
+  are shown and never compared. In each difference cell the interval is a second,
+  smaller line, so the column stays narrow.
+- **One table object, every rendering**, as Segments: `insCompareTable` returns
+  `{headers, groups, rows, verdicts, base}` in the shape `insTableTsv`,
+  `insReportTableHtml` and the export preview already read. On screen each
+  outcome's name spans its four columns (`groups`); the flat headers repeat it
+  (`escalation = livechat: %`) so a spreadsheet column still says what it is.
+- **The table is built from the outcomes it was read with** (`cmp.outcomes`),
+  not the chips on screen, so an outcome added while a read is out never labels
+  numbers that were not counted for it.
+
+### Compare over time, on request
+
+**Line graph** in the Compare bar draws one chart per outcome: a line per compared
+value, the share of its conversations that had the outcome, per day they started.
+It is **read only when asked for** and off again on every open
+(`insCmpTrendOn`): it is a second read, and most questions are answered by the
+table.
+
+- `get_insight_compare_trend` reuses `compare_prepare`, so the lines and the
+  table cannot disagree about who is in a slice, and returns one row per **UTC
+  hour** × value (`substr(first_ts, 1, 13)`). The renderer folds hours into days
+  of the display timezone (`insCmpTrendFold`), as Volume does — no SQL here knows
+  a timezone. Several values and Not set are left out, as from every compared row.
+- **A day a value had no conversations is a break in its line, never a zero**;
+  the axis keeps every calendar day (`insFillDays`), so the gap is visible.
+- **Drawn in the export palette on screen too** (`themed` cards render with
+  `insExportTheme()` on its own surface), the lines in the palette's accents in
+  order. What is on screen is what Copy PNG, Save PNG or SVG produce; the chart
+  goes through the ordinary chart export, caption included.
+- Its numbers (`insMultiLineTsv`): per day, per value, conversations, how many had
+  the outcome, and the share.
+
+### Copy as table
+
+Every table card's export (Segments and Compare) leads with **Copy as table**:
+its title, its note and the table as HTML — `insReportTableHtml`, the same table
+the dashboard report carries — with the TSV beside it as the plain-text flavour,
+so an email, a document or Slack gets a formatted table and a spreadsheet still
+gets cells (`insTableClipHtml`, `insExportTableRich`).
+
 ## The chooser
 
 Opening Insights used to fire every aggregate at once. On a wide search that is

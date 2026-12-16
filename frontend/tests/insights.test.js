@@ -63,6 +63,19 @@ const EXPORTS = [
   "insSearchSummary",
   "INS_SECTIONS",
   "INS_READ_SECTIONS",
+  "insNormCdf",
+  "insCmpStats",
+  "insCompareTable",
+  "insCmpLoad",
+  "insCmpOutcomeName",
+  "insTableClipHtml",
+  "insCmpTrendFold",
+  "insRangeDays",
+  "insRangeHours",
+  "insRangeBounds",
+  "insCmpTrendSpec",
+  "insMultiLineChart",
+  "insMultiLineTsv",
   "insTimeSeries",
   "insSetDisplayZone",
   "insZone",
@@ -115,6 +128,19 @@ const EXPORTS = [
   "INS_LABEL_DEFAULTS",
 ]
 const {
+  insRangeHours,
+  insRangeBounds,
+  insRangeDays,
+  insCmpTrendFold,
+  insCmpTrendSpec,
+  insMultiLineChart,
+  insMultiLineTsv,
+  insTableClipHtml,
+  insNormCdf,
+  insCmpStats,
+  insCompareTable,
+  insCmpLoad,
+  insCmpOutcomeName,
   INS_THEME_SCREEN,
   INS_THEME_EXPORT,
   insRenderChart,
@@ -694,6 +720,7 @@ test("the chooser and the cards agree on what a section is", () => {
     "context",
     "metadata",
     "content",
+    "compare",
     "segments",
   ])
   const drawn = [...new Set(insBuildCards(CONVS, INS_THEME_SCREEN).map((c) => c.section))]
@@ -2213,6 +2240,178 @@ test("caption parts can each be left out", () => {
   const lines = insCaptionLines(card, CONVS, {}, "Europe/Amsterdam", onlyZone)
   assert.strictEqual(lines.length, 1)
   assert.match(lines[0].text, /^Amsterdam time \(UTC\+[12](\/\+2)?\)$/)
+})
+
+
+// ── Compare ──────────────────────────────────────────────────────────────
+// An A/B table is read for one thing — is B's share different from A's, and
+// is that more than chance — so the arithmetic is what is pinned.
+
+test("the normal CDF is right where the 95% interval reads it", () => {
+  assert.ok(Math.abs(insNormCdf(1.96) - 0.975) < 1e-4)
+  assert.ok(Math.abs(insNormCdf(0) - 0.5) < 1e-7)
+  assert.ok(Math.abs(insNormCdf(-1.96) - 0.025) < 1e-4)
+})
+
+test("two shares are compared with a two-proportion z-test", () => {
+  // 120 of 1,000 against 90 of 1,000: z = 2.19, p = 0.029.
+  const s = insCmpStats(120, 1000, 90, 1000)
+  assert.ok(Math.abs(s.diff + 0.03) < 1e-12)
+  assert.ok(Math.abs(s.p - 0.0287) < 0.0005, "p = " + s.p)
+  assert.ok(s.testable && s.significant)
+  assert.ok(s.lo < s.diff && s.diff < s.hi && s.hi < 0, "the interval excludes zero")
+  // The same shares on a tenth of the conversations are not a finding.
+  const small = insCmpStats(12, 100, 9, 100)
+  assert.ok(small.testable && !small.significant)
+  // Under five on either side, the test does not apply and says so.
+  assert.strictEqual(insCmpStats(2, 10, 1, 10).testable, false)
+  // Identical shares — including both zero — are no difference at all.
+  assert.strictEqual(insCmpStats(0, 50, 0, 80).p, 1)
+  assert.strictEqual(insCmpStats(1, 0, 1, 10), null)
+})
+
+test("the Compare table orders values naturally and compares to the baseline", () => {
+  const cmp = {
+    total: { conversations: 2120, hits: [214] },
+    rows: [
+      { label: "B", conversations: 1000, hits: [90] },
+      { label: "A", conversations: 1000, hits: [120] },
+    ],
+    mixed: { conversations: 20, hits: [3] },
+    notSet: { conversations: 100, hits: [1] },
+    foldedValues: 0,
+    foldedConversations: 0,
+  }
+  const outcomes = [{ query: 'meta:"escalation"="livechat"', filter: "", label: "escalation = livechat" }]
+  const t = insCompareTable(cmp, outcomes, "", "abVariant")
+  assert.deepStrictEqual(
+    t.rows.map((r) => r.label),
+    ["Total", "A", "B", "Several values", "Not set"],
+  )
+  assert.strictEqual(t.base, "A", "the first value is the baseline by default")
+  assert.strictEqual(t.headers.length, 2 + 4)
+  assert.strictEqual(t.headers[0], "abVariant")
+  const b = t.rows.find((r) => r.label === "B")
+  assert.strictEqual(b.data[2], "9.00")
+  assert.strictEqual(b.data[3], "-3.00")
+  assert.deepStrictEqual(b.sig, [true])
+  // Several values and Not set are shown, never compared.
+  assert.strictEqual(t.rows.find((r) => r.label === "Several values").data[3], "")
+  assert.strictEqual(t.verdicts.length, 1)
+  assert.ok(t.verdicts[0].significant)
+  assert.match(t.verdicts[0].text, /^B · escalation = livechat: 9\.00% against 12\.00% for A/)
+  // Choosing the baseline turns the comparison round.
+  const flipped = insCompareTable(cmp, outcomes, "B", "abVariant")
+  assert.strictEqual(flipped.rows.find((r) => r.label === "A").data[3], "3.00")
+  // A table pasted into a sheet has one header line and one line per row.
+  const tsv = insTableTsv(t).split("\n")
+  assert.strictEqual(tsv.length, 1 + 5)
+  assert.ok(tsv[0].includes("escalation = livechat: %"))
+  // Numbers without the label, no outcome: still a table of conversations.
+  const bare = insCompareTable(cmp, [], "", "abVariant")
+  assert.strictEqual(bare.headers.length, 2)
+  assert.strictEqual(bare.verdicts.length, 0)
+})
+
+test("the stored Compare setup is read field by field", () => {
+  const got = insCmpLoad({
+    split: { kind: "metadata", name: "abVariant" },
+    outcomes: [
+      { query: 'meta:"escalation"="livechat"' },
+      { query: 'meta:"escalation"="livechat"' },
+      { filter: "drop_table" },
+      { filter: "neg_feedback", query: "" },
+      "nonsense",
+    ],
+    base: "A",
+  })
+  assert.deepStrictEqual(got.split, { kind: "metadata", name: "abVariant" })
+  assert.deepStrictEqual(
+    got.outcomes.map((o) => o.label),
+    ["escalation = livechat", "Thumbs down"],
+  )
+  assert.strictEqual(got.base, "A")
+  assert.strictEqual(insCmpLoad({ split: { kind: "sql", name: "x" } }).split, null)
+  assert.deepStrictEqual(insCmpLoad({ split: { kind: "culture", name: "x" } }).split, { kind: "culture", name: "" })
+  assert.deepStrictEqual(insCmpLoad(null), { split: null, outcomes: [], base: "" })
+  assert.strictEqual(insCmpOutcomeName({ query: 'ctx:"Channel"="*"' }), "Channel = any value")
+  assert.strictEqual(insCmpOutcomeName({ query: "parkeren AND entity:ticket" }), "parkeren AND entity:ticket")
+})
+
+
+test("a table copied as a table carries its title, note and every row", () => {
+  const cmp = {
+    total: { conversations: 211, hits: [27] },
+    rows: [
+      { label: "B", conversations: 98, hits: [19] },
+      { label: "A <x>", conversations: 113, hits: [8] },
+    ],
+    mixed: { conversations: 0, hits: [0] },
+    notSet: { conversations: 0, hits: [0] },
+    foldedValues: 0,
+    foldedConversations: 0,
+  }
+  const table = insCompareTable(cmp, [{ label: "escalation = livechat" }], "", "abVariant")
+  const html = insTableClipHtml({ title: "Compare by abVariant", note: "Per conversation.", table })
+  assert.ok(html.includes("Compare by abVariant") && html.includes("Per conversation."))
+  assert.strictEqual((html.match(/<table/g) || []).length, 1)
+  assert.ok(html.includes("A &lt;x&gt;") && !html.includes("A <x>"), "labels are escaped")
+  // Header row plus Total, A and B.
+  assert.strictEqual((html.match(/<tr>/g) || []).length, 1 + 3)
+  assert.ok(html.includes("19.39%"))
+})
+
+
+test("the Compare line graph folds UTC hours into display days, one line per value", () => {
+  const rows = [
+    // 23:00 UTC on the 14th is the 15th in Amsterdam.
+    { hour: "2026-12-14T23", value: "a", conversations: 10, hits: [1] },
+    { hour: "2026-12-15T09", value: "a", conversations: 10, hits: [3] },
+    { hour: "2026-12-15T09", value: "b", conversations: 20, hits: [2] },
+    { hour: "2026-12-17T09", value: "b", conversations: 5, hits: [5] },
+    { hour: "2026-12-15T09", value: "c", conversations: 99, hits: [99] },
+  ]
+  const fold = insCmpTrendFold(rows, ["A", "B"], 1, "Europe/Amsterdam")
+  assert.deepStrictEqual(fold.days, ["2026-12-15", "2026-12-16", "2026-12-17"], "an empty day is kept")
+  assert.deepStrictEqual(fold.at("2026-12-15").n, [20, 20], "a value not compared is left out")
+  assert.deepStrictEqual(fold.at("2026-12-15").x, [[4], [2]])
+  const spec = insCmpTrendSpec(fold, ["A", "B"], 0, "escalation = livechat")
+  const theme = { ...INS_THEME_EXPORT, cat: ["#112233", "#445566"] }
+  const { svg } = insMultiLineChart(spec, theme)
+  assert.strictEqual((svg.match(/<\/svg>/g) || []).length, 1)
+  assert.ok(svg.includes("#112233") && svg.includes("#445566"), "lines take the palette's accents")
+  // A's line breaks on the 16th and 17th, where it had no conversations: one
+  // segment of one point. B has two separate points: two segments.
+  const paths = svg.match(/<path d="[^"]*"/g) || []
+  assert.strictEqual(paths.length, 2)
+  assert.strictEqual((paths[1].match(/M/g) || []).length, 2, "no line is drawn across a day without data")
+  const tsv = insMultiLineTsv(spec).split("\n")
+  assert.strictEqual(tsv.length, 1 + 3)
+  assert.strictEqual(tsv[1], "2026-12-15\t20\t4\t20.00\t20\t2\t10.00")
+  assert.strictEqual(tsv[2], "2026-12-16\t0\t0\t\t0\t0\t")
+})
+
+
+test("the dashboard's own range reads its stored bounds back as the days picked", () => {
+  // 2026-12-01..14 in Amsterdam is stored as UTC bounds an hour earlier.
+  const a = { dateFrom: "2026-11-30T23:00:00", dateTo: "2026-12-14T22:59:59" }
+  assert.deepStrictEqual(insRangeDays(a, "Europe/Amsterdam"), { from: "2026-12-01", to: "2026-12-14" })
+  assert.deepStrictEqual(insRangeDays({ dateFrom: null }, "Europe/Amsterdam"), { from: "", to: "" })
+})
+
+
+test("the dashboard's range can start and end on an hour, in the display timezone", () => {
+  const z = "Europe/Amsterdam"
+  const b = insRangeBounds("2026-12-03", 14, "2026-12-05", 18, z)
+  assert.deepStrictEqual(b, { from: "2026-12-03T13:00:00", to: "2026-12-05T16:59:59" })
+  assert.deepStrictEqual(insRangeHours({ dateFrom: b.from, dateTo: b.to }, z), { from: 14, until: 18 })
+  assert.deepStrictEqual(insRangeDays({ dateFrom: b.from, dateTo: b.to }, z), { from: "2026-12-03", to: "2026-12-05" })
+  // Whole days are 0 and 24, and are the day bounds the Conversations picker writes.
+  const whole = insRangeBounds("2026-12-01", 0, "2026-12-14", 24, z)
+  assert.deepStrictEqual(whole, { from: "2026-11-30T23:00:00", to: "2026-12-14T22:59:59" })
+  assert.deepStrictEqual(insRangeHours({ dateFrom: whole.from, dateTo: whole.to }, z), { from: 0, until: 24 })
+  // Summer time: the same hour is an hour further from UTC.
+  assert.strictEqual(insRangeBounds("2026-07-01", 9, "2026-07-01", 10, z).from, "2026-07-01T07:00:00")
 })
 
 console.log(failures ? "\n" + failures + " failing" : "\nall insights tests passed")

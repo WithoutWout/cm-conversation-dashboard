@@ -10357,6 +10357,7 @@
       /* The slice being charted, on its own line so it can run as long as it
          needs to without pushing anything. */
       .ins-header-meta {
+        position: relative;
         display: flex;
         align-items: center;
         flex-wrap: wrap;
@@ -10470,6 +10471,56 @@
          Same affordance as the `.ins-tz` badge beside it. */
       .ins-chip[title] {
         cursor: help;
+      }
+      .ins-chip-btn {
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .ins-chip-btn:hover,
+      .ins-chip-btn.active {
+        border-color: var(--accent);
+      }
+      /* Moved off the search's dates: said, since the chips otherwise describe
+         the search. */
+      .ins-chip-btn.moved {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 14%, var(--surface2));
+      }
+      .ins-cal-pop {
+        top: calc(100% + 6px);
+        z-index: 120;
+      }
+      .ins-cal-hours {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+        margin: 0 0 10px;
+        font-size: 0.74rem;
+        color: var(--muted);
+      }
+      .ins-cal-hours select {
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        color: var(--text);
+        font-size: 0.74rem;
+        padding: 2px 4px;
+        margin: 0 3px;
+      }
+      .ins-cal-wholedays {
+        background: none;
+        border: none;
+        color: var(--accent);
+        cursor: pointer;
+        font-size: 0.74rem;
+        padding: 0;
+      }
+      .ins-cal-hours-err {
+        color: var(--red);
+      }
+      .ins-cal-reset {
+        margin-left: auto;
       }
       .ins-chip em {
         color: var(--muted);
@@ -10725,52 +10776,59 @@
       /* What was left out, offered at the bottom of the dashboard. Without it
          a missing chart has no explanation on the screen it is missing from. */
       .ins-more {
-        display: flex;
-        align-items: stretch;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin: 6px 0 14px;
-      }
-      .ins-more-label {
-        align-self: center;
-        font-size: 0.66rem;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-        color: var(--muted);
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 10px;
       }
       .ins-more-btn {
         display: flex;
         flex-direction: column;
-        align-items: flex-start;
-        gap: 2px;
+        align-items: stretch;
+        gap: 6px;
         text-align: left;
-        max-width: 340px;
         background: var(--surface2);
         border: 1px dashed var(--border);
         border-radius: 9px;
-        padding: 8px 12px;
+        padding: 10px 12px;
         cursor: pointer;
-        transition: border-color 0.15s;
+        transition: border-color 0.15s, background 0.15s;
       }
-      .ins-more-btn:hover:not(:disabled) {
+      .ins-more-btn:hover:not(:disabled),
+      .ins-more-btn:focus-visible {
         border-color: var(--accent);
+        border-style: solid;
       }
       .ins-more-btn:disabled {
         opacity: 0.5;
         cursor: default;
       }
-      .ins-more-btn strong {
-        font-size: 0.76rem;
+      .ins-more-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .ins-more-head strong {
+        font-size: 0.78rem;
         font-weight: 600;
         color: var(--text);
       }
-      .ins-more-btn span {
-        font-size: 0.66rem;
-        color: var(--muted);
-        line-height: 1.4;
+      .ins-more-head .ins-cost {
+        margin-top: 0;
       }
-      .ins-more-btn .ins-cost {
-        margin-top: 3px;
+      .ins-more-blurb {
+        flex: 1;
+        font-size: 0.68rem;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .ins-more-add {
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .ins-more-btn:hover:not(:disabled) .ins-more-add {
+        color: var(--accent);
       }
       .ins-section {
         margin-bottom: 22px;
@@ -11098,6 +11156,132 @@
       .ins-seg-flag.new {
         color: var(--accent);
         border-color: var(--accent);
+      }
+      /* Compare: the results first, then the table. An outcome's name spans its
+         four columns and a thin rule starts each outcome's block, so a second
+         outcome does not read as more columns of the first. */
+      .ins-cmp-results {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 2px 0 14px;
+      }
+      .ins-cmp-result {
+        display: grid;
+        grid-template-columns: 128px max-content max-content;
+        justify-content: start;
+        align-items: center;
+        gap: 18px;
+        padding: 8px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface2);
+        font-size: 0.76rem;
+        color: var(--text);
+      }
+      .ins-cmp-result.sig {
+        border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+      }
+      .ins-cmp-result-diff {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .ins-cmp-badge {
+        justify-self: start;
+        font-size: 0.6rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 2px 6px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .ins-cmp-badge.sig {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      .ins-cmp-muted {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      table.ins-cmp-table th.num,
+      table.ins-cmp-table td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      table.ins-cmp-table thead th.ins-cmp-group {
+        text-align: center;
+        border-left: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+      }
+      table.ins-cmp-table .ins-cmp-first {
+        border-left: 1px solid var(--border);
+      }
+      table.ins-cmp-table td.ins-cmp-diff {
+        white-space: nowrap;
+      }
+      table.ins-cmp-table td.ins-cmp-diff small {
+        display: block;
+        font-size: 0.62rem;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      table.ins-cmp-table td.ins-cmp-sig {
+        color: var(--text);
+        font-weight: 700;
+      }
+      table.ins-cmp-table td.ins-cmp-ns {
+        color: var(--muted);
+      }
+      tr.ins-cmp-aside th,
+      tr.ins-cmp-aside td {
+        color: var(--muted);
+        font-style: italic;
+      }
+      button.ins-cmp-base {
+        background: none;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 0.6rem;
+        margin-left: 8px;
+        padding: 0 4px;
+        opacity: 0;
+      }
+      tr.ins-table-value:hover button.ins-cmp-base,
+      button.ins-cmp-base:focus-visible {
+        opacity: 1;
+        border-color: var(--border);
+      }
+      button.ins-cmp-base:hover {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      /* The Compare line graph is drawn in the export palette on screen, so
+         it sits on that palette's surface, framed like the export preview. */
+      .ins-chart-themed {
+        border-radius: 8px;
+        padding: 6px;
+      }
+      .ins-cmp-how {
+        margin-top: 10px;
+        font-size: 0.7rem;
+        color: var(--muted);
+      }
+      .ins-cmp-how summary {
+        cursor: pointer;
+        width: max-content;
+      }
+      .ins-cmp-how summary:hover {
+        color: var(--text);
+      }
+      .ins-cmp-how p {
+        margin: 6px 0 0;
+        line-height: 1.5;
+        max-width: 860px;
       }
       .ins-seg-ghost {
         color: var(--muted);
@@ -14409,6 +14593,7 @@
           <div class="ins-header-meta">
             <span class="ins-hero-sub" id="insHeroSub"></span>
             <div class="ins-chips" id="insSearchChips"></div>
+            <div class="gap-cal-pop ins-cal-pop" id="insCalPop" hidden></div>
             <!--
               The one timezone disclaimer. It used to be repeated on every card
               note, both time axes, three tooltips and the footer — which is a
@@ -15246,6 +15431,10 @@
             invoke("get_insight_tag_values", { args, unit, kind, name }),
           getInsightSegments: (args, unit, breakdowns, withKeys, totalOnly) =>
             invoke("get_insight_segments", { args, unit, breakdowns, withKeys, totalOnly: !!totalOnly }),
+          getInsightCompareTrend: (args, unit, split, outcomes) =>
+            invoke("get_insight_compare_trend", { args, unit, split, outcomes }),
+          getInsightCompare: (args, unit, split, outcomes, withKeys) =>
+            invoke("get_insight_compare", { args, unit, split, outcomes, withKeys }),
           getConversationInsights: (args, unit, sections) =>
             invoke("get_conversation_insights", { args, unit, sections }),
           // Frees the resolved result set the Insights temp tables hold. Called
@@ -27223,6 +27412,7 @@
         { key: "cm-insights-export-options" },
         { key: "cm-insights-chart-types" },
         { key: "cm-insights-segments" },
+        { key: "cm-insights-compare" },
         { key: "cm-insights-segment-layout" },
         { key: "cm-insights-segment-presets" },
         { key: "cm-insights-segment-total-only" },
@@ -31703,28 +31893,7 @@
           clickFn: "gapPickDay",
           dataAttr: "data-gap-date",
           keyFor: _calDayKey,
-          classify: (key) => {
-            let cls = "cal-day"
-            let title = ""
-            if (gapCoverage && key <= today) {
-              const c = zoneDayCoverage(key, gapCoverage, zone)
-              if (c.total && c.covered === c.total) {
-                cls += " has-data"
-                title = key + " — imported"
-              } else if (c.covered) {
-                cls += " partial-data"
-                title = key + " — partly imported: " + c.covered + " of " + c.total + " hours"
-              } else {
-                title = key + " — no data imported"
-              }
-            }
-            if (key > today) cls += " disabled"
-            else {
-              if (key === today) cls += " today"
-              cls += _calRangeCls(key, lo, hi)
-            }
-            return { cls, title }
-          },
+          classify: (key) => calCoverageDay(key, lo, hi, today, zone),
         })
       }
 
@@ -34379,6 +34548,7 @@
           if (sp.kind === "area") return insAreaChart(sp, theme)
           if (sp.kind === "line") return insAreaChart({ ...sp, fill: false }, theme)
           if (sp.kind === "donut") return insDonutChart(sp, theme)
+          if (sp.kind === "multiline") return insMultiLineChart(sp, theme)
           return insColumnChart(sp, theme)
         }
         if (!spec.caption || !spec.caption.length) return draw(spec)
@@ -34461,6 +34631,7 @@
       /// every chart here: no value on this dashboard is reachable only by
       /// looking at a colour.
       function insChartTsv(spec) {
+        if (spec.kind === "multiline") return insMultiLineTsv(spec)
         const unit = spec.unit || "conversations"
         const head = (h) => h.charAt(0).toUpperCase() + h.slice(1)
         // The weekend is a band and a tick colour on the picture; in a
@@ -34597,6 +34768,13 @@
           ],
         },
         {
+          key: "compare",
+          name: "Compare",
+          blurb:
+            "Split this result by one key — an A/B variant, a channel — and see how often each slice had an outcome you name, and whether the difference is more than chance.",
+          cost: "medium",
+        },
+        {
           key: "segments",
           name: "Segments",
           blurb:
@@ -34627,6 +34805,7 @@
           content: true,
           context: false,
           metadata: false,
+          compare: false,
           segments: false,
         }
         try {
@@ -35482,6 +35661,52 @@
             table: segTable,
           })
         }
+        // The Compare table, once a key is chosen. Built from the outcomes it
+        // was *read* with, so a chip added while the read is out never labels
+        // numbers that were not counted for it.
+        const cmp = d.compare
+        if (cmp && cmp.split && (cmp.rows || []).length) {
+          const cmpTable = insCompareTable(cmp, cmp.outcomes || [], insCmp.base, insCmpSplitLabel(cmp.split))
+          cards.push({
+            section: "Compare",
+            id: "compare",
+            title: insT("Compare by {key}", { key: insCmpSplitLabel(cmp.split) }),
+            // The verdicts ride in the note, which every export carries: a
+            // pasted table of percentages without them invites reading every
+            // difference as real.
+            note:
+              insT(INS_COMPARE_NOTE) +
+              (cmpTable.verdicts.length ? " " + cmpTable.verdicts.map((v) => v.text).join(" · ") : ""),
+            // On screen the verdicts are a list under the table instead.
+            screenNote: insT("Share of conversations with each outcome, per value — compared with {b}.", {
+              b: cmpTable.base,
+            }),
+            table: cmpTable,
+            compare: true,
+          })
+          // The line graph, once asked for and once it describes this table.
+          const tr = d.compareTrend
+          if (insCmpTrendOn && tr && tr.sig === d.compareSig && (cmp.outcomes || []).length) {
+            const values = cmpTable.rows.filter((r) => r.canBase).map((r) => r.label)
+            const fold = insCmpTrendFold(tr.rows, values, cmp.outcomes.length, zone || insZone())
+            if (fold.days.length) {
+              cmp.outcomes.forEach((o, i) => {
+                cards.push({
+                  section: "Compare",
+                  id: "compareTrend" + i,
+                  title: insT("{o} per day, by {key}", { o: o.label, key: insCmpSplitLabel(cmp.split) }),
+                  note: insT(
+                    "Share of each value's conversations that had it, by the day they started. Conversations with several values are left out.",
+                  ),
+                  spec: insCmpTrendSpec(fold, values, i, o.label),
+                  // Drawn in the export palette on screen too, so what is on
+                  // screen is what a copy or a saved PNG will look like.
+                  themed: true,
+                })
+              })
+            }
+          }
+        }
         return cards
       }
 
@@ -35813,12 +36038,16 @@
           // Back out of the zone, not merely trimmed: after the bounds are
           // shifted, `2026-07-01` local is stored as `2026-06-30T22:00:00`, and
           // a slice would name a day the user never picked.
+          // Hours are named only when the range does not run whole days.
+          const hrs = insRangeHours(a, zone)
+          const hh = (n) => " " + String(n).padStart(2, "0") + ":00"
           const chip = {
+            kind: "dates",
             label: insT("Dates"),
             value:
-              (a.dateFrom ? insZoneDayOf(from, zone) : from) +
+              (a.dateFrom ? insZoneDayOf(from, zone) + (hrs.from ? hh(hrs.from) : "") : from) +
               " → " +
-              (a.dateTo ? insZoneDayOf(to, zone) : to),
+              (a.dateTo ? insZoneDayOf(to, zone) + (hrs.until !== 24 ? hh(hrs.until) : "") : to),
           }
           const exact = from + " → " + to
           if (exact !== chip.value) chip.title = exact
@@ -35842,6 +36071,337 @@
         return f.name + " = " + (f.value === "" ? insT("(empty)") : f.value)
       }
 
+      // ── The dashboard's own date range ───────────────────────────────
+      //
+      // Insights opens on the search's dates and can be moved off them here,
+      // without going back to Conversations: the Dates chip opens the shared
+      // two-month calendar (docs/import.md → "The shared day calendar") with
+      // the shared quick ranges. A new range changes `insArgs`, so it is a new
+      // result set — the scope cache and the payload cache are keyed by it —
+      // and a built dashboard is read again, the same sections, the same unit.
+      // The Conversations search itself is left as it was.
+
+      /// The dates the search had when Insights opened, to go back to.
+      let insSearchDates = { dateFrom: null, dateTo: null }
+      let insCalMonth = null
+      let insCalPhase = 0
+      let insCalFrom = ""
+      let insCalHover = ""
+
+      /// The range on screen as display-timezone days, `""` for an open end.
+      function insRangeDays(args, zone) {
+        const a = args || {}
+        return {
+          from: a.dateFrom ? insZoneDayOf(a.dateFrom, zone) : "",
+          to: a.dateTo ? insZoneDayOf(a.dateTo, zone) : "",
+        }
+      }
+
+      /// The hours of the range on screen, in the display timezone: `from` the
+      /// hour it starts (0–23), `until` the hour it runs up to (1–24). Whole
+      /// days are 0 and 24. The end bound is stored inclusive (`HH:59:59`), so
+      /// it is read back as the hour after it.
+      function insRangeHours(args, zone) {
+        const a = args || {}
+        const local = (stamp) => {
+          // A date-only bound is a whole day: no hour to read.
+          if (String(stamp).length <= 10) return null
+          const utc = Date.parse(String(stamp).slice(0, 19) + "Z")
+          if (!Number.isFinite(utc)) return null
+          return new Date(utc + insOffsetAt(utc, zone) * 60000)
+        }
+        const f = a.dateFrom ? local(a.dateFrom) : null
+        const t = a.dateTo ? local(a.dateTo) : null
+        return {
+          from: f ? f.getUTCHours() : 0,
+          until: t ? Math.min(24, t.getUTCHours() + (t.getUTCMinutes() >= 59 ? 1 : 0)) || 24 : 24,
+        }
+      }
+
+      /// UTC bounds for days and hours of `zone`: from the start of hour
+      /// `fromHour` on `fromDay` up to the start of hour `untilHour` on
+      /// `toDay`, the end stored inclusive as the filter compares it.
+      function insRangeBounds(fromDay, fromHour, toDay, untilHour, zone) {
+        const p2 = (n) => String(n).padStart(2, "0")
+        return {
+          from: insZoneStampToUtc(fromDay, p2(fromHour) + ":00:00", zone),
+          to: insZoneStampToUtc(toDay, p2(untilHour - 1) + ":59:59", zone),
+        }
+      }
+
+      /// Whether the dashboard has been moved off the search's dates.
+      function insRangeMoved() {
+        const a = insArgs || {}
+        return (a.dateFrom || null) !== insSearchDates.dateFrom || (a.dateTo || null) !== insSearchDates.dateTo
+      }
+
+      /// The preset the range is, if it is one — read off the range, so a
+      /// hand-picked range that happens to match lights it too.
+      function insRangePreset() {
+        const zone = insZone()
+        const r = insRangeDays(insArgs, zone)
+        if (!r.from || !r.to) return ""
+        const today = zoneDayKey(Date.now(), zone)
+        const hit = CAL_PRESETS.find(([k]) => {
+          const p = calPresetRange(k, today)
+          return p.from === r.from && p.to === r.to
+        })
+        return hit ? hit[0] : ""
+      }
+
+      function _insMonthHtml(monthDate, isFirst) {
+        const zone = insZone()
+        const today = zoneDayKey(Date.now(), zone)
+        let lo = ""
+        let hi = ""
+        if (insCalPhase === 1) {
+          const h = insCalHover || insCalFrom
+          lo = h < insCalFrom ? h : insCalFrom
+          hi = h < insCalFrom ? insCalFrom : h
+        } else {
+          const r = insRangeDays(insArgs, zone)
+          lo = r.from
+          hi = r.to
+        }
+        return calMonthHtml(monthDate, isFirst, {
+          prevFn: "insCalPrev",
+          nextFn: "insCalNext",
+          clickFn: "insCalPick",
+          dataAttr: "data-ins-date",
+          keyFor: _calDayKey,
+          classify: (key) => calCoverageDay(key, lo, hi, today, zone),
+        })
+      }
+
+      function insRenderCal() {
+        const pop = document.getElementById("insCalPop")
+        if (!pop || pop.hidden) return
+        const zone = insZone()
+        if (!insCalMonth) {
+          const end = insRangeDays(insArgs, zone).to || zoneDayKey(Date.now(), zone)
+          insCalMonth = new Date(+end.slice(0, 4), +end.slice(5, 7) - 2, 1)
+        }
+        const second = new Date(insCalMonth.getFullYear(), insCalMonth.getMonth() + 1, 1)
+        const a = insArgs || {}
+        const moved = insRangeMoved()
+        pop.innerHTML =
+          `<div class="day-cal-legend"><span>${
+            insCalPhase === 1 ? "Now pick the other end" : "Click a start day, then an end day"
+          }</span><span><span class="swatch full"></span>Imported</span><span><span class="swatch partial"></span>Partly imported</span>${
+            gapCoverage || !convDbPath ? "" : '<span><span class="mini-spinner"></span> Checking which days hold data…</span>'
+          }<span>${esc(
+            insZoneTimeLabel(
+              zone,
+              Date.UTC(insCalMonth.getFullYear(), insCalMonth.getMonth(), 1),
+              Date.UTC(insCalMonth.getFullYear(), insCalMonth.getMonth() + 2, 0),
+            ),
+          )}</span></div>` +
+          `<div class="day-cal" id="insCal"><div class="day-cal-month">${_insMonthHtml(
+            insCalMonth,
+            true,
+          )}</div><div class="day-cal-month">${_insMonthHtml(second, false)}</div></div>` +
+          insCalHoursHtml(zone) +
+          `<div class="manage-db-quick">${calPresetButtonsHtml(
+            "insApplyRangePreset",
+            insCalPhase === 0 ? insRangePreset() : "",
+          )}<button class="${!a.dateFrom && !a.dateTo && insCalPhase === 0 ? "active" : ""}"
+            onclick="insSetRange(null, null)" title="Every day in the database">All dates</button>${
+            moved
+              ? `<button class="ins-cal-reset" onclick="insSetRange(insSearchDates.dateFrom, insSearchDates.dateTo)"
+                  title="The dates the Conversations search has">Search's dates</button>`
+              : ""
+          }</div>`
+        document.getElementById("insCal").addEventListener("mouseover", (e) => {
+          if (insCalPhase !== 1) return
+          const el = e.target.closest("[data-ins-date]")
+          const next = el ? el.dataset.insDate : ""
+          if (next === insCalHover) return
+          insCalHover = next
+          // Classes only: a re-render on every mousemove fights the pointer.
+          const lo = next && next < insCalFrom ? next : insCalFrom
+          const hi = next && next < insCalFrom ? insCalFrom : next || insCalFrom
+          document.querySelectorAll("#insCal [data-ins-date]").forEach((d) => {
+            d.classList.remove("range-start", "range-end", "in-range")
+            const cls = _calRangeCls(d.dataset.insDate, lo, hi).trim()
+            if (cls) d.classList.add(cls)
+          })
+        })
+      }
+
+      function insToggleCal(btn) {
+        const pop = document.getElementById("insCalPop")
+        if (!pop) return
+        if (!pop.hidden) return insCloseCal()
+        insCloseKeyPicker()
+        // Under the chip, within the header row it sits in.
+        const meta = pop.parentElement.getBoundingClientRect()
+        const r = btn.getBoundingClientRect()
+        pop.style.left = Math.max(0, Math.min(r.left - meta.left, meta.width - 560)) + "px"
+        pop.hidden = false
+        insCalPhase = 0
+        insCalHover = ""
+        insCalMonth = null
+        insRenderCal()
+        insSyncRangeBtn()
+        gapLoadCoverage().then(insRenderCal)
+      }
+
+      function insCloseCal() {
+        const pop = document.getElementById("insCalPop")
+        if (pop) pop.hidden = true
+        insCalPhase = 0
+        insCalHover = ""
+        insSyncRangeBtn()
+      }
+
+      function insCalIsOpen() {
+        const pop = document.getElementById("insCalPop")
+        return !!(pop && !pop.hidden)
+      }
+
+      function insSyncRangeBtn() {
+        const btn = document.getElementById("insRangeBtn")
+        if (btn) btn.classList.toggle("active", insCalIsOpen())
+      }
+
+      function insCalPrev() {
+        insCalMonth = new Date(insCalMonth.getFullYear(), insCalMonth.getMonth() - 1, 1)
+        insRenderCal()
+      }
+      function insCalNext() {
+        insCalMonth = new Date(insCalMonth.getFullYear(), insCalMonth.getMonth() + 1, 1)
+        insRenderCal()
+      }
+
+      function insCalPick(key) {
+        if (insCalPhase === 0) {
+          insCalFrom = key
+          insCalPhase = 1
+          insCalHover = ""
+          insRenderCal()
+          return
+        }
+        const from = key < insCalFrom ? key : insCalFrom
+        const to = key < insCalFrom ? insCalFrom : key
+        // The hours chosen below the calendar are kept: picking other days is
+        // not a request for whole days. A start hour past the end on a single
+        // day is the one case that cannot be kept.
+        const zone = insZone()
+        let h = insRangeHours(insArgs, zone)
+        if (from === to && h.from >= h.until) h = { from: 0, until: 24 }
+        const b = insRangeBounds(from, h.from, to, h.until, zone)
+        insSetRange(b.from, b.to)
+      }
+
+      /// One of the hour pickers changed.
+      function insSetRangeHour(which, value) {
+        const zone = insZone()
+        const days = insRangeDays(insArgs, zone)
+        if (!days.from || !days.to) return
+        const h = insRangeHours(insArgs, zone)
+        h[which] = Number(value)
+        if (days.from === days.to && h.from >= h.until) {
+          insCalHourError = "The end is before the start."
+          insRenderCal()
+          return
+        }
+        insCalHourError = ""
+        const b = insRangeBounds(days.from, h.from, days.to, h.until, zone)
+        insSetRange(b.from, b.to)
+      }
+
+      let insCalHourError = ""
+
+      function insRangeWholeDays() {
+        const zone = insZone()
+        const days = insRangeDays(insArgs, zone)
+        if (!days.from || !days.to) return
+        const b = insRangeBounds(days.from, 0, days.to, 24, zone)
+        insSetRange(b.from, b.to)
+      }
+
+      function insCalHoursHtml(zone) {
+        const days = insRangeDays(insArgs, zone)
+        if (!days.from || !days.to) {
+          return `<div class="ins-cal-hours muted">Pick a start and an end day to choose hours.</div>`
+        }
+        const h = insRangeHours(insArgs, zone)
+        const p2 = (n) => String(n).padStart(2, "0")
+        const opts = (lo, hi, on) => {
+          let o = ""
+          for (let i = lo; i <= hi; i++) {
+            o += `<option value="${i}"${i === on ? " selected" : ""}>${p2(i)}:00</option>`
+          }
+          return o
+        }
+        return (
+          `<div class="ins-cal-hours">` +
+          `<label>From <select onchange="insSetRangeHour('from', this.value)">${opts(0, 23, h.from)}</select> on ${esc(days.from)}</label>` +
+          `<label>until <select onchange="insSetRangeHour('until', this.value)">${opts(1, 24, h.until)}</select> on ${esc(days.to)}</label>` +
+          (h.from !== 0 || h.until !== 24
+            ? `<button class="ins-cal-wholedays" onclick="insRangeWholeDays()">Whole days</button>`
+            : "") +
+          (insCalHourError ? `<span class="ins-cal-hours-err">${esc(insCalHourError)}</span>` : "") +
+          `</div>`
+        )
+      }
+
+      function insApplyRangePreset(k) {
+        const zone = insZone()
+        const r = calPresetRange(k, zoneDayKey(Date.now(), zone))
+        const b = insZoneDayBounds(r.from, r.to, zone)
+        insSetRange(b.from, b.to)
+      }
+
+      /// Move the dashboard to a range (UTC bounds, `null` for an open end).
+      /// The calendar stays open on it, so it can be adjusted; a built
+      /// dashboard is read again behind it.
+      function insSetRange(dateFrom, dateTo) {
+        insCalHourError = ""
+        insCalPhase = 0
+        insCalHover = ""
+        if (!insArgs) return
+        const from = dateFrom || null
+        const to = dateTo || null
+        const same = (insArgs.dateFrom || null) === from && (insArgs.dateTo || null) === to
+        if (!same) {
+          insArgs = { ...insArgs, dateFrom: from, dateTo: to }
+          insArgsSig = JSON.stringify(insArgs)
+          if (insStage === "dashboard") {
+            insLoad()
+          } else {
+            insRenderHeader()
+          }
+        }
+        insRenderCal()
+      }
+
+      /// A day cell of a coverage calendar: imported, partly imported or
+      /// empty, and where it sits in the picked range. Shared by Analysis and
+      /// Insights, so the two calendars cannot mark one day two ways.
+      function calCoverageDay(key, lo, hi, today, zone) {
+        let cls = "cal-day"
+        let title = ""
+        if (gapCoverage && key <= today) {
+          const c = zoneDayCoverage(key, gapCoverage, zone)
+          if (c.total && c.covered === c.total) {
+            cls += " has-data"
+            title = key + " — imported"
+          } else if (c.covered) {
+            cls += " partial-data"
+            title = key + " — partly imported: " + c.covered + " of " + c.total + " hours"
+          } else {
+            title = key + " — no data imported"
+          }
+        }
+        if (key > today) cls += " disabled"
+        else {
+          if (key === today) cls += " today"
+          cls += _calRangeCls(key, lo, hi)
+        }
+        return { cls, title }
+      }
+
       // ── The Insights modal ───────────────────────────────────────────
 
       /// The args the payload on screen was built from — held separately from
@@ -35862,11 +36422,11 @@
         // it in would suggest the charts describe one page of it.
         delete args.page
         insArgs = args
-        // One string, computed once. `buildConvSessionArgs` is a fixed object
-        // literal and `insArgs` is a spread of it, assigned here and never
-        // mutated — so the fingerprint is constant for a whole modal session,
-        // and keeping it in the key documents the dependency for the day that
-        // stops being true.
+        insSearchDates = { dateFrom: args.dateFrom || null, dateTo: args.dateTo || null }
+        insCloseCal()
+        // One string, computed once per result set. `insArgs` is never
+        // mutated: the dashboard's own date range (`insSetRange`) replaces it
+        // and computes this again, so the caches keyed by it follow.
         insArgsSig = JSON.stringify(args)
         insDropPayloadCache()
         insCtxKey = null
@@ -35878,6 +36438,8 @@
         // mode restored on open is a table full of controls nobody asked for.
         insSegEditing = false
         insSegNaming = false
+        // The Compare line graph is drawn on request only, never on open.
+        insCmpTrendOn = false
         overlay.classList.add("open")
         // Deliberately no read. Opening used to fire every aggregate at once,
         // so the first thing this modal did was make the user wait for charts
@@ -36225,6 +36787,8 @@
           insRenderBody()
           insEnsureTagValues()
           insEnsureSegments()
+          insEnsureCompare()
+          insEnsureCompareTrend()
           return
         }
 
@@ -36314,6 +36878,8 @@
           // set, for the same reason: it is a separate cost and it draws below
           // every chart above it.
           insEnsureSegments()
+          insEnsureCompare()
+          insEnsureCompareTrend()
         } catch (e) {
           if (mySeq !== insLoadSeq) return
           insSetRefreshing(false)
@@ -36374,6 +36940,12 @@
         // turning it on costs one read and nothing already drawn is touched.
         if (key === "segments") {
           insEnsureSegments()
+          insRenderBody()
+          return
+        }
+        if (key === "compare") {
+          insEnsureCompare()
+          insEnsureCompareTrend()
           insRenderBody()
           return
         }
@@ -36501,6 +37073,7 @@
       }
 
       function closeConversationInsights() {
+        insCloseCal()
         // Unconditional, because the tag read runs after `insLoading` has gone
         // false and holds the connection lock just the same — the next search
         // would sit behind an answer nobody is going to look at. The interrupt
@@ -36528,7 +37101,9 @@
         const label = document.getElementById("insHeroLabel")
         const w = insWords(d)
         if (count) {
-          count.textContent = d ? insNum(w.total) : insNum(convTotalSessions)
+          // Moved off the search's dates, the search's count no longer says
+          // anything; the dashboard counts the new range once it is built.
+          count.textContent = d ? insNum(w.total) : insRangeMoved() ? "–" : insNum(convTotalSessions)
         }
         if (label) {
           label.textContent = d
@@ -36550,18 +37125,36 @@
                 " → " +
                 insZoneDayOf(d.lastTs, zone)
               : ""
-          sub.textContent = d ? insUnitLine(d, true) + span : "matching the current search"
+          sub.textContent = d
+            ? insUnitLine(d, true) + span
+            : insRangeMoved()
+            ? "in the dates chosen here — counted once built"
+            : "matching the current search"
         }
         insSyncTzBadge()
         if (chips) {
-          chips.innerHTML = insSearchSummary(insArgs)
-            .map(
-              (c) =>
-                `<span class="ins-chip"${
-                  c.title ? ` title="${esc(c.title)}"` : ""
-                }><em>${esc(c.label)}</em>${esc(c.value)}</span>`,
-            )
-            .join("")
+          const list = insSearchSummary(insArgs).filter((c) => c.label !== insT("Scope"))
+          let dates = list.find((c) => c.kind === "dates")
+          if (!dates) dates = { kind: "dates", label: "Dates", value: "All dates" }
+          // The dates are the one part of the search the dashboard can change
+          // on its own, so that chip is a button and always there.
+          chips.innerHTML =
+            `<button class="ins-chip ins-chip-btn${insCalIsOpen() ? " active" : ""}${
+              insRangeMoved() ? " moved" : ""
+            }" id="insRangeBtn" onclick="insToggleCal(this)" title="${esc(
+              (dates.title ? dates.title + "\n" : "") +
+                (insRangeMoved() ? "Changed here — the Conversations search keeps its own dates. " : "") +
+                "Click to change the dates this dashboard covers",
+            )}"><em>${esc(dates.label)}</em>${esc(dates.value)} ▾</button>` +
+            list
+              .filter((c) => c.kind !== "dates")
+              .map(
+                (c) =>
+                  `<span class="ins-chip"${
+                    c.title ? ` title="${esc(c.title)}"` : ""
+                  }><em>${esc(c.label)}</em>${esc(c.value)}</span>`,
+              )
+              .join("")
         }
       }
 
@@ -36626,10 +37219,13 @@
         if (insSections.segments && !sections.some((s) => s.name === "Segments")) {
           sections.push({ name: "Segments", cards: [] })
         }
+        if (insSections.compare && !sections.some((s) => s.name === "Compare")) {
+          sections.push({ name: "Compare", cards: [] })
+        }
         // …in the order the dashboard reads in, not the order they were added.
         // Segments comes last on purpose: it is a full-width table, and above
         // the charts it would push every one of them below the fold.
-        const order = ["Volume", "Quality", "Context", "Metadata", "Content", "Segments"]
+        const order = ["Volume", "Quality", "Context", "Metadata", "Content", "Compare", "Segments"]
         sections.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name))
         for (const section of sections) {
           const key = section.name.toLowerCase()
@@ -36637,16 +37233,19 @@
           const tag = tagSections.find((t) => t[0] === section.name)
           if (tag) html += insTagKeyBar(tag[1], tag[2], tag[3])
           const seg = section.name === "Segments"
+          const cmpSec = section.name === "Compare"
           if (seg) html += insSegKeyBar() + insSegPresetBar()
-          html += `<div class="ins-grid${seg ? " ins-grid-wide" : ""}">${section.cards
+          if (cmpSec) html += insCmpBar()
+          html += `<div class="ins-grid${seg || cmpSec ? " ins-grid-wide" : ""}">${section.cards
             .map((c) => insCardHtml(c))
             .join("")}</div>`
           if (tag && !section.cards.length) html += insTagPendingHtml(tag)
           if (seg && !section.cards.length) html += insSegPendingHtml()
+          if (cmpSec && !section.cards.length) html += insCmpPendingHtml()
           // A section just switched on has its heading before it has its
           // charts. Saying so is the difference between "reading" and "this
           // section is empty", which look identical.
-          if (!tag && !seg && !section.cards.length) {
+          if (!tag && !seg && !cmpSec && !section.cards.length) {
             html +=
               insAdding === key
                 ? `<div class="ins-tag-pending"><span class="mini-spinner"></span>
@@ -36666,19 +37265,26 @@
         // answer that is one click away.
         const missing = INS_SECTIONS.filter((sec) => !insSections[sec.key])
         if (missing.length) {
-          html += `<div class="ins-more">
-            <span class="ins-more-label">Not loaded</span>
+          // A section of its own, headed like the others, so it reads as "more
+          // you can add" rather than as a stray label beside the first cards.
+          html += `<div class="ins-section ins-more-section">
+            <h4>Add to this dashboard</h4>
+            <div class="ins-more">
             ${missing
               .map(
                 (sec) => `<button class="ins-more-btn" ${
                   insAdding ? "disabled" : ""
-                } onclick="insAddSection('${sec.key}')">
-                  <strong>${esc(sec.name)}</strong>
-                  <span>${esc(sec.blurb)}</span>
-                  <em class="ins-cost ins-cost-${sec.cost}">${esc(sec.cost)}</em>
+                } onclick="insAddSection('${sec.key}')" title="Read ${esc(sec.name)} and add it here">
+                  <span class="ins-more-head">
+                    <strong>${esc(sec.name)}</strong>
+                    <em class="ins-cost ins-cost-${sec.cost}">${esc(sec.cost)}</em>
+                  </span>
+                  <span class="ins-more-blurb">${esc(sec.blurb)}</span>
+                  <span class="ins-more-add">+ Add</span>
                 </button>`,
               )
               .join("")}
+            </div>
           </div>`
         }
         const w = insWords(d)
@@ -36700,6 +37306,15 @@
         // and its tick marks are lost.
         if (insKeyPopKind === "segments") {
           const btn = document.getElementById("insSegKeyBtn")
+          if (btn) btn.classList.add("open")
+          insRenderKeyPicker()
+        }
+        // The Compare pickers' anchors are in this body too; a read finishing
+        // while one is open re-renders it here.
+        if (insKeyPopKind === "compareSplit" || insKeyPopKind === "compareOutcome") {
+          const btn = document.getElementById(
+            insKeyPopKind === "compareSplit" ? "insCmpSplitBtn" : "insCmpOutcomeBtn",
+          )
           if (btn) btn.classList.add("open")
           insRenderKeyPicker()
         }
@@ -38169,6 +38784,852 @@
         return `<div class="ins-tag-pending">Nothing to compare in this result.</div>`
       }
 
+      // ── Compare ──────────────────────────────────────────────────────
+      //
+      // The result split by one key — an A/B variant, a channel, a culture —
+      // and per slice the share of its conversations that had an outcome the
+      // user names: a metadata or context value, a pill, or any expression the
+      // search bar takes. With the difference from a baseline slice and
+      // whether it is more than chance. See docs/insights.md → "Compare".
+
+      /// The pills an outcome can be, named as the Conversations bar names them.
+      const INS_CMP_PILLS = [
+        { filter: "neg_feedback", label: "Thumbs down" },
+        { filter: "pos_feedback", label: "Thumbs up" },
+        { filter: "any_feedback", label: "Any feedback" },
+        { filter: "zero_recog", label: "Zero recognition" },
+        { filter: "low_recog", label: "Low recognition" },
+        { filter: "genai", label: "GenAI answer" },
+      ]
+      /// Each outcome is a search of its own; the backend refuses more.
+      const INS_CMP_MAX_OUTCOMES = 6
+
+      /// What an outcome is called in the table. A tag chip reads as
+      /// `escalation = livechat`; anything else as the expression typed.
+      function insCmpOutcomeName(o) {
+        const pill = INS_CMP_PILLS.find((p) => p.filter === o.filter)
+        const q = String(o.query || "").trim()
+        let named = q
+        // `meta:"escalation"="livechat"` splits on its quotes into five parts.
+        // Split rather than a regex holding a quote — see `insQuoted`.
+        const parts = q.split('"')
+        if (
+          parts.length === 5 &&
+          parts[2] === "=" &&
+          parts[4] === "" &&
+          (parts[0] === "meta:" || parts[0] === "ctx:")
+        ) {
+          named = parts[1] + " = " + (parts[3] === "*" ? "any value" : parts[3])
+        }
+        if (pill && named) return pill.label + " · " + named
+        return pill ? pill.label : named
+      }
+
+      /// The stored setup, read field by field: a file from an older build or
+      /// edited by hand cannot introduce an unknown kind, pill or duplicate.
+      function insCmpLoad(raw) {
+        const out = { split: null, outcomes: [], base: "" }
+        if (!raw || typeof raw !== "object") return out
+        const s = raw.split
+        if (s && typeof s === "object") {
+          if (s.kind === "culture") out.split = { kind: "culture", name: "" }
+          else if ((s.kind === "context" || s.kind === "metadata") && typeof s.name === "string" && s.name)
+            out.split = { kind: s.kind, name: s.name }
+        }
+        for (const o of Array.isArray(raw.outcomes) ? raw.outcomes : []) {
+          if (!o || typeof o !== "object") continue
+          const query = typeof o.query === "string" ? o.query.trim() : ""
+          const filter = INS_CMP_PILLS.some((p) => p.filter === o.filter) ? o.filter : ""
+          if (!query && !filter) continue
+          if (out.outcomes.some((x) => x.query === query && x.filter === filter)) continue
+          out.outcomes.push({ query, filter, label: insCmpOutcomeName({ query, filter }) })
+          if (out.outcomes.length >= INS_CMP_MAX_OUTCOMES) break
+        }
+        if (typeof raw.base === "string") out.base = raw.base
+        return out
+      }
+
+      let insCmp = (() => {
+        try {
+          return insCmpLoad(JSON.parse(localStorage.getItem("cm-insights-compare") || "null"))
+        } catch (e) {
+          return insCmpLoad(null)
+        }
+      })()
+
+      function insSaveCmp() {
+        try {
+          localStorage.setItem("cm-insights-compare", JSON.stringify(insCmp))
+        } catch (e) {
+          /* a full or disabled store is not a reason to refuse the choice */
+        }
+      }
+
+      /// What the table on screen was read with. The baseline is not in it:
+      /// choosing one is arithmetic on numbers already here, not a read.
+      function insCmpSig() {
+        return JSON.stringify([insCmp.split, insCmp.outcomes.map((o) => [o.query, o.filter])])
+      }
+
+      function insCmpSplitLabel(split) {
+        if (!split) return ""
+        if (split.kind === "culture") return insT("Culture")
+        return split.name
+      }
+
+      /// The standard normal CDF — Abramowitz & Stegun 7.1.26, error < 1.5e-7.
+      function insNormCdf(z) {
+        const x = Math.abs(z) / Math.SQRT2
+        const t = 1 / (1 + 0.3275911 * x)
+        const y =
+          1 -
+          ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+            t *
+            Math.exp(-x * x)
+        return z >= 0 ? (1 + y) / 2 : (1 - y) / 2
+      }
+
+      /// One slice against the baseline: `x` of `n` conversations had the
+      /// outcome. The difference in shares with its 95% interval, and the
+      /// two-sided two-proportion z-test. `testable` is false when either side
+      /// has fewer than five conversations with or without the outcome — the
+      /// normal approximation the test rests on does not hold there, and a
+      /// p-value printed anyway would look like an answer.
+      function insCmpStats(x0, n0, x1, n1) {
+        if (!n0 || !n1) return null
+        const p0 = x0 / n0
+        const p1 = x1 / n1
+        const diff = p1 - p0
+        const se = Math.sqrt((p0 * (1 - p0)) / n0 + (p1 * (1 - p1)) / n1)
+        const pool = (x0 + x1) / (n0 + n1)
+        const sePool = Math.sqrt(pool * (1 - pool) * (1 / n0 + 1 / n1))
+        const p = sePool > 0 ? 2 * (1 - insNormCdf(Math.abs(diff) / sePool)) : 1
+        const testable = Math.min(x0, n0 - x0, x1, n1 - x1) >= 5
+        return {
+          p0,
+          p1,
+          diff,
+          lo: diff - 1.96 * se,
+          hi: diff + 1.96 * se,
+          p: Math.min(1, Math.max(0, p)),
+          testable,
+          significant: testable && p < 0.05,
+        }
+      }
+
+      /// A difference in percentage points, signed, two decimals.
+      function insCmpPp(v) {
+        const n = Math.round(v * 10000) / 100
+        const sign = n > 0 ? "+" : n < 0 ? "−" : ""
+        return sign + insDec(Math.abs(n).toFixed(2)) + " pp"
+      }
+
+      function insCmpP(p) {
+        return p < 0.001 ? "< " + insDec("0.001") : insDec(p.toFixed(3))
+      }
+
+      /// The Compare table as the one object every rendering reads — the
+      /// screen, TSV, CSV, Markdown and the mail report — as Segments does.
+      ///
+      /// Value rows are in natural order (A before B, 2 before 10), not by
+      /// size: an A/B table read with B on top because B was larger this week
+      /// is a table that changes shape between weeks.
+      function insCompareTable(cmp, outcomes, baseLabel, splitLabel) {
+        if (!cmp || !cmp.total) return null
+        const values = [...(cmp.rows || [])].sort((a, b) =>
+          String(a.label).localeCompare(String(b.label), undefined, { numeric: true, sensitivity: "base" }),
+        )
+        const base = values.find((r) => r.label === baseLabel) || values[0] || null
+        const headers = [splitLabel || insT("Slice"), insT("Conversations")]
+        const groups = []
+        for (const o of outcomes) {
+          groups.push({ label: o.label, span: 4 })
+          headers.push(
+            o.label,
+            o.label + ": %",
+            o.label + ": " + insT("vs {b}", { b: base ? base.label : "" }),
+            o.label + ": p",
+          )
+        }
+        const verdicts = []
+        const line = (kind, label, row, compare) => {
+          const cells = [insNum(row.conversations)]
+          const data = [String(row.conversations)]
+          const sig = []
+          // Per outcome, for the screen: the difference and its interval as
+          // two lines rather than one long cell.
+          const diffs = []
+          outcomes.forEach((o, i) => {
+            const x = (row.hits || [])[i] || 0
+            const share = row.conversations ? x / row.conversations : null
+            cells.push(insNum(x), share == null ? "—" : insSegPct(share * 100))
+            data.push(String(x), share == null ? "" : (share * 100).toFixed(2))
+            if (!compare || !base) {
+              cells.push("", "")
+              data.push("", "")
+              sig.push(null)
+              diffs.push(null)
+              return
+            }
+            if (row === base) {
+              cells.push(insT("baseline"), "")
+              data.push("", "")
+              sig.push(null)
+              diffs.push({ base: true })
+              return
+            }
+            const s = insCmpStats((base.hits || [])[i] || 0, base.conversations, x, row.conversations)
+            if (!s) {
+              cells.push("—", "")
+              data.push("", "")
+              sig.push(null)
+              diffs.push(null)
+              return
+            }
+            diffs.push({
+              pp: insCmpPp(s.diff),
+              ci: insCmpPp(s.lo).replace(" pp", "") + " " + insT("to") + " " + insCmpPp(s.hi).replace(" pp", ""),
+              p: s.testable ? insCmpP(s.p) : insT("too few"),
+            })
+            cells.push(
+              insCmpPp(s.diff) + " (" + insCmpPp(s.lo).replace(" pp", "") + " " + insT("to") + " " + insCmpPp(s.hi) + ")",
+              s.testable ? insCmpP(s.p) : insT("too few"),
+            )
+            data.push((s.diff * 100).toFixed(2), s.testable ? s.p.toFixed(4) : "")
+            sig.push(s.significant)
+            const dir = s.diff > 0 ? insT("higher") : s.diff < 0 ? insT("lower") : insT("the same")
+            verdicts.push({
+              significant: s.significant,
+              status: !s.testable ? "few" : s.significant ? "sig" : "chance",
+              outcome: o.label,
+              row: row.label,
+              base: base.label,
+              p1: insSegPct(s.p1 * 100),
+              p0: insSegPct(s.p0 * 100),
+              pp: insCmpPp(s.diff),
+              pv: s.testable ? insCmpP(s.p) : "",
+              text:
+                row.label + " · " + o.label + ": " + insSegPct(s.p1 * 100) + " " + insT("against") + " " +
+                insSegPct(s.p0 * 100) + " " + insT("for") + " " + base.label + " — " +
+                (s.diff ? insCmpPp(Math.abs(s.diff)).replace("+", "") + " " + dir : dir) + ", " +
+                (!s.testable
+                  ? insT("too few conversations to tell")
+                  : s.significant
+                  ? insT("unlikely to be chance") + " (p = " + insCmpP(s.p) + ")"
+                  : insT("could be chance") + " (p = " + insCmpP(s.p) + ")"),
+            })
+          })
+          return {
+            kind,
+            label,
+            cells,
+            data,
+            sig,
+            diffs,
+            isBase: compare && row === base,
+            canBase: compare,
+            // Several values / Not set: shown for completeness, never compared.
+            aside: kind === "value" && !compare,
+            at: 0,
+          }
+        }
+        const rows = [line("total", insT("Total"), cmp.total, false)]
+        for (const r of values) rows.push(line("value", r.label, r, true))
+        if (cmp.mixed && cmp.mixed.conversations)
+          rows.push(line("value", insT("Several values"), cmp.mixed, false))
+        if (cmp.notSet && cmp.notSet.conversations)
+          rows.push(line("value", insT("Not set"), cmp.notSet, false))
+        if (cmp.foldedValues) {
+          rows.push({
+            kind: "head",
+            label: insT("{n} not shown", { n: insPlural(cmp.foldedValues, "more values") }),
+            note: insPlural(cmp.foldedConversations, "conversations"),
+            cells: [],
+            data: [],
+          })
+        }
+        rows.forEach((r, at) => (r.at = at))
+        return { headers, groups, rows, verdicts, base: base ? base.label : "" }
+      }
+
+      const INS_COMPARE_NOTE =
+        "Conversations, in both readings. Each row is the conversations whose only value of the key is that one; " +
+        "a conversation that carried several is under Several values, never on both sides. " +
+        "% is the share of the row's conversations that had the outcome anywhere in the conversation. " +
+        "The difference from the baseline is in percentage points with its 95% interval; " +
+        "p is a two-proportion z-test — under 0.05 the difference is unlikely to be chance."
+
+      /// What the comparison found, one line per outcome and slice, above the
+      /// table — the answer people open this for, before the numbers behind it.
+      function insCompareVerdictsHtml(table) {
+        if (!table.verdicts.length) return ""
+        const badge = {
+          sig: ["ins-cmp-badge sig", "Real difference"],
+          chance: ["ins-cmp-badge", "Could be chance"],
+          few: ["ins-cmp-badge", "Too few to tell"],
+        }
+        return `<div class="ins-cmp-results">${table.verdicts
+          .map((v) => {
+            const [cls, word] = badge[v.status] || badge.chance
+            return `<div class="ins-cmp-result ${v.status}" title="${esc(v.text)}">
+              <span class="${cls}">${esc(insT(word))}</span>
+              <span class="ins-cmp-result-what"><strong>${esc(v.outcome)}</strong>
+                <span class="ins-cmp-muted">·</span> ${esc(v.row)}
+                <strong>${esc(v.p1)}</strong>
+                <span class="ins-cmp-muted">vs ${esc(v.base)} ${esc(v.p0)}</span></span>
+              <span class="ins-cmp-result-diff">${esc(v.pp)}${
+                v.pv ? `<span class="ins-cmp-muted"> · p ${esc(v.pv)}</span>` : ""
+              }</span>
+            </div>`
+          })
+          .join("")}</div>`
+      }
+
+      /// The table on screen: one header row naming each outcome over its four
+      /// columns, so a second outcome does not read as more of the first.
+      function insCompareTableHtml(table) {
+        if (!table) return ""
+        let html = insCompareVerdictsHtml(table)
+        html += `<div class="ins-table-wrap"><table class="ins-table ins-cmp-table"><thead><tr>
+          <th rowspan="2">${esc(table.headers[0])}</th><th rowspan="2" class="num">${esc(
+          table.headers[1],
+        )}</th>${table.groups
+          .map((g) => `<th colspan="${g.span}" class="ins-cmp-group">${esc(g.label)}</th>`)
+          .join("")}</tr><tr>${table.groups
+          .map(
+            () =>
+              `<th class="num ins-cmp-first">${esc(insT("Had it"))}</th><th class="num">%</th><th class="num">${esc(
+                insT("vs {b}", { b: table.base }),
+              )}</th><th class="num">p</th>`,
+          )
+          .join("")}</tr></thead><tbody>`
+        for (const r of table.rows) {
+          if (r.kind === "head") {
+            html += `<tr class="ins-table-head"><td colspan="${table.headers.length}">${esc(r.label)}${
+              r.note ? `<em>${esc(r.note)}</em>` : ""
+            }</td></tr>`
+            continue
+          }
+          const tag = r.isBase
+            ? `<em class="ins-seg-flag">baseline</em>`
+            : r.canBase
+            ? `<button class="ins-cmp-base" onclick="insCmpSetBase('${insQuoted(r.label)}')"
+                 title="Compare every other row against this one">make baseline</button>`
+            : ""
+          const rowTitle = !r.aside
+            ? r.label
+            : r.label === insT("Not set")
+            ? "Conversations that never set this key — shown, not compared"
+            : "Conversations that carried more than one value of this key — shown, not compared"
+          let cells = `<td class="num">${esc(r.cells[0])}</td>`
+          ;(r.diffs || []).forEach((dd, o) => {
+            const at = 1 + o * 4
+            const s = r.sig ? r.sig[o] : null
+            let diff = ""
+            let pv = ""
+            if (dd && dd.base) diff = `<span class="ins-cmp-muted">—</span>`
+            else if (dd) {
+              diff = `${esc(dd.pp)}<small>${esc(dd.ci)}</small>`
+              pv = esc(dd.p)
+            }
+            const cls = s === true ? " ins-cmp-sig" : s === false ? " ins-cmp-ns" : ""
+            cells +=
+              `<td class="num ins-cmp-first">${esc(r.cells[at])}</td>` +
+              `<td class="num">${esc(r.cells[at + 1])}</td>` +
+              `<td class="num ins-cmp-diff${cls}">${diff}</td>` +
+              `<td class="num${cls}">${pv}</td>`
+          })
+          html += `<tr class="ins-table-${esc(r.kind)}${r.aside ? " ins-cmp-aside" : ""}">
+            <th scope="row" title="${esc(rowTitle)}">${esc(r.label)}${tag}</th>${cells}</tr>`
+        }
+        html += `</tbody></table></div>`
+        html += `<details class="ins-cmp-how"><summary>How this is counted</summary>
+          <p>${esc(insT(INS_COMPARE_NOTE))}</p></details>`
+        return html
+      }
+
+      // ── Compare over time ────────────────────────────────────────────
+      //
+      // A line per compared value, per outcome: the share of that value's
+      // conversations that had the outcome, per day they started. Read only
+      // when asked for — the Line graph button — and never on open.
+
+      /// Off on every open: the graph is drawn only on request.
+      let insCmpTrendOn = false
+
+      /// Fold the backend's UTC hours into days of the display timezone, for
+      /// the compared values only (several values and not set are left out,
+      /// as from every compared row). Days without a conversation are kept, so
+      /// the axis is a calendar and a gap is visible.
+      function insCmpTrendFold(rows, values, nOut, zone) {
+        const keyOf = (l) => String(l === "(empty)" ? "" : l).toLowerCase()
+        const want = new Map(values.map((v, i) => [keyOf(v), i]))
+        const byDay = new Map()
+        for (const r of rows || []) {
+          const i = want.get(String(r.value))
+          if (i == null) continue
+          const hr = String(r.hour || "")
+          const day = insZoneDayOf(hr.slice(0, 10) + "T" + hr.slice(11, 13) + ":00:00", zone)
+          let e = byDay.get(day)
+          if (!e) {
+            e = { n: values.map(() => 0), x: values.map(() => new Array(nOut).fill(0)) }
+            byDay.set(day, e)
+          }
+          e.n[i] += r.conversations || 0
+          for (let o = 0; o < nOut; o++) e.x[i][o] += (r.hits || [])[o] || 0
+        }
+        const days = insFillDays(
+          [...byDay.keys()].sort().map((label) => ({ label, count: 0 })),
+        ).map((d) => d.label)
+        return { days, at: (day) => byDay.get(day) }
+      }
+
+      /// One outcome's line graph spec.
+      function insCmpTrendSpec(fold, values, o, outcomeLabel) {
+        const days = fold.days
+        const oneYear = days.length && days[0].slice(0, 4) === days[days.length - 1].slice(0, 4)
+        return {
+          kind: "multiline",
+          width: 960,
+          labels: days,
+          ticks: days.map((d) => insFmtDay(d, oneYear, insLabelOpts.dateFmt)),
+          axisLabel: insT("Day"),
+          outcome: outcomeLabel,
+          series: values.map((v, i) => ({
+            name: v,
+            n: days.map((d) => (fold.at(d) ? fold.at(d).n[i] : 0)),
+            x: days.map((d) => (fold.at(d) ? fold.at(d).x[i][o] : 0)),
+          })),
+        }
+      }
+
+      /// Several lines over one calendar axis, coloured from the palette's
+      /// accents in order — on an export, the accents set in Insights
+      /// settings. A day a value had no conversations is a break in its line,
+      /// never a zero.
+      function insMultiLineChart(spec, theme) {
+        const days = spec.labels || []
+        const series = spec.series || []
+        const w = spec.width || INS_ROW_W
+        const padL = 46
+        const padR = 14
+        const padT = 34
+        const padB = 26
+        const plotH = spec.plotHeight || 190
+        const h = padT + plotH + padB + (spec.padBottom || 0)
+        const plotW = w - padL - padR
+        const cat = theme.cat && theme.cat.length ? theme.cat : [theme.series]
+        const color = (k) => cat[k % cat.length]
+        const share = (s, i) => (s.n[i] ? (s.x[i] / s.n[i]) * 100 : null)
+        let max = 0
+        for (const s of series) {
+          days.forEach((_, i) => {
+            const v = share(s, i)
+            if (v != null && v > max) max = v
+          })
+        }
+        const ticks = insNiceTicks(Math.max(1, max), 4)
+        const top = Math.max(max, ticks[ticks.length - 1] || max) || 1
+        const y0 = padT + plotH
+        const xAt = (i) => padL + (days.length <= 1 ? plotW / 2 : (i / (days.length - 1)) * plotW)
+        const yAt = (v) => y0 - (v / top) * plotH
+        const pct = (v) => insDec((Math.round(v * 10) / 10).toFixed(1)) + (insCurLang === "de" ? " %" : "%")
+        let out = insOpen(w, h, theme)
+        // The legend, top left: a line per value is only readable named.
+        let lx = padL
+        series.forEach((s, k) => {
+          out += `<rect x="${lx.toFixed(2)}" y="11" width="12" height="3" rx="1.5" fill="${insAttr(color(k))}"/>`
+          out += insText(lx + 17, 16, s.name, { fill: theme.ink, size: 11 })
+          lx += 17 + insTextWidth(s.name, 11) + 20
+        })
+        for (const t of ticks) {
+          const y = yAt(t)
+          out += insLine(padL, y, padL + plotW, y, theme.grid)
+          out += insText(padL - 6, y + 3.5, pct(t), { fill: theme.muted, size: 10, anchor: "end" })
+        }
+        out += insLine(padL, y0, padL + plotW, y0, theme.axis)
+        series.forEach((s, k) => {
+          let d = ""
+          let pen = false
+          days.forEach((_, i) => {
+            const v = share(s, i)
+            if (v == null) {
+              pen = false
+              return
+            }
+            d += (pen ? " L" : " M") + xAt(i).toFixed(2) + " " + yAt(v).toFixed(2)
+            pen = true
+          })
+          if (d) {
+            out += `<path d="${d.trim()}" fill="none" stroke="${insAttr(
+              color(k),
+            )}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
+          }
+          if (days.length <= 60) {
+            days.forEach((_, i) => {
+              const v = share(s, i)
+              if (v == null) return
+              out += `<circle cx="${xAt(i).toFixed(2)}" cy="${yAt(v).toFixed(2)}" r="2.6" fill="${insAttr(
+                color(k),
+              )}" stroke="${insAttr(theme.surface)}" stroke-width="1.2"/>`
+            })
+          }
+        })
+        const every = Math.max(1, Math.ceil(days.length / 8))
+        const slot = plotW / Math.max(1, days.length)
+        days.forEach((day, i) => {
+          if (i % every === 0 || i === days.length - 1) {
+            out += insText(xAt(i), y0 + 15, (spec.ticks || [])[i] || day, {
+              fill: theme.muted,
+              size: 9,
+              anchor: days.length === 1 ? "middle" : i === 0 ? "start" : i === days.length - 1 ? "end" : "middle",
+            })
+          }
+          const tip =
+            ((spec.ticks || [])[i] || day) +
+            " — " +
+            series
+              .map((s) => {
+                const v = share(s, i)
+                return s.name + " " + (v == null ? "—" : pct(v) + " (" + insNum(s.x[i]) + "/" + insNum(s.n[i]) + ")")
+              })
+              .join(" · ")
+          out += insHit(Math.max(0, xAt(i) - slot / 2), padT, slot, plotH, tip)
+        })
+        return { svg: out + "</svg>", width: w, height: h }
+      }
+
+      /// The line graph's numbers: per day, per value, the conversations, how
+      /// many had the outcome and the share.
+      function insMultiLineTsv(spec) {
+        const series = spec.series || []
+        const head = [spec.axisLabel || insT("Day")]
+        for (const s of series) {
+          head.push(s.name + ": " + insT("Conversations"), s.name + ": " + spec.outcome, s.name + ": %")
+        }
+        const rows = [head.join("\t")]
+        ;(spec.labels || []).forEach((day, i) => {
+          const cells = [day]
+          for (const s of series) {
+            cells.push(String(s.n[i] || 0), String(s.x[i] || 0), s.n[i] ? ((s.x[i] / s.n[i]) * 100).toFixed(2) : "")
+          }
+          rows.push(cells.join("\t"))
+        })
+        return rows.join("\n")
+      }
+
+      function insCmpToggleTrend() {
+        insCmpTrendOn = !insCmpTrendOn
+        insEnsureCompareTrend()
+        insRenderBody()
+      }
+
+      function insEnsureCompareTrend() {
+        const d = insData
+        if (!d || !insCmpTrendOn || !insSections.compare || !insCmp.split || !insCmp.outcomes.length) return
+        if (d.compareTrendPending) return
+        if (d.compareTrend && d.compareTrend.sig === insCmpSig()) return
+        insLoadCompareTrend(d, insLoadSeq)
+      }
+
+      async function insLoadCompareTrend(d, seq) {
+        const sig = insCmpSig()
+        d.compareTrendPending = true
+        try {
+          const rows = await window.backend.getInsightCompareTrend(
+            insArgs,
+            insUnit,
+            insCmp.split,
+            insCmp.outcomes.map((o) => ({ query: o.query || null, filter: o.filter || null })),
+          )
+          if (seq !== insLoadSeq || insData !== d) return
+          if (rows) d.compareTrend = { sig, rows }
+          d.compareTrendError = null
+        } catch (e) {
+          if (seq !== insLoadSeq || insData !== d) return
+          d.compareTrendError = String(e)
+        }
+        d.compareTrendPending = false
+        insRenderBody()
+      }
+
+      /// The bar above the table: what it is split by, and the outcomes.
+      function insCmpBar() {
+        const cmp = insData && insData.compare
+        const chips = insCmp.outcomes
+          .map(
+            (o, i) => `<span class="ins-segchip">${esc(o.label)}
+              <button onclick="insCmpRemoveOutcome(${i})" title="Remove this outcome">&#10005;</button></span>`,
+          )
+          .join("")
+        return `<div class="ins-keybar">
+          <button class="ins-keypick" id="insCmpSplitBtn"
+            onclick="insOpenKeyPicker('compareSplit', this)"
+            title="The key whose values become the rows — an A/B variant, a channel, a culture">
+            <span class="ins-keypick-name">${
+              insCmp.split ? "Split by " + esc(insCmpSplitLabel(insCmp.split)) : "Choose what to split by"
+            }</span>
+            <span class="ins-keypick-caret">&#9662;</span>
+          </button>
+          ${chips}
+          ${
+            insCmp.outcomes.length < INS_CMP_MAX_OUTCOMES
+              ? `<button class="ins-keypick" id="insCmpOutcomeBtn"
+                  onclick="insOpenKeyPicker('compareOutcome', this)"
+                  title="What to count in each row — a metadata or context value, a feedback or recognition filter, or any search expression">
+                  <span class="ins-keypick-name">Add an outcome</span>
+                  <span class="ins-keypick-caret">&#9662;</span>
+                </button>`
+              : ""
+          }
+          ${
+            insCmp.split && insCmp.outcomes.length
+              ? `<button class="ins-act${insCmpTrendOn ? " on" : ""}" onclick="insCmpToggleTrend()"
+                  title="${insCmpTrendOn ? "Hide the line graph" : "Draw each value's share per day as a line graph, in the colours set in Insights settings"}">
+                  ${insCmpTrendOn ? "Hide line graph" : "Line graph"}</button>`
+              : ""
+          }
+          ${
+            insData && insData.compareTrendPending
+              ? `<span class="ins-keybar-note"><span class="mini-spinner"></span> Reading the line graph…</span>`
+              : insData && insData.compareTrendError && insCmpTrendOn
+              ? `<span class="ins-keybar-note">Could not read the line graph. ${esc(insData.compareTrendError)}</span>`
+              : ""
+          }
+          ${
+            insData && insData.comparePending && cmp
+              ? `<span class="ins-keybar-note"><span class="mini-spinner"></span> Reading…
+                 <button class="ins-act" onclick="insCmpCancelRead()">Cancel</button></span>`
+              : `<span class="ins-keybar-note">Counted per conversation</span>`
+          }
+        </div>`
+      }
+
+      function insCmpPendingHtml() {
+        const d = insData
+        if (d && d.compareError) {
+          return `<div class="ins-tag-pending">Could not read the comparison. ${esc(d.compareError)}</div>`
+        }
+        if (!d || d.comparePending || !d.compare) {
+          return `<div class="ins-tag-pending"><span class="mini-spinner"></span>
+            Reading the comparison… <button class="ins-act" onclick="insCmpCancelRead()">Cancel</button></div>`
+        }
+        if (!insCmp.split) {
+          return `<div class="ins-tag-pending">Choose what to split by — an A/B variant, a channel —
+            then add the outcomes to count in each slice, such as a metadata value like
+            <code>escalation = livechat</code> or Thumbs down.</div>`
+        }
+        if (!(d.compare.rows || []).length) {
+          return `<div class="ins-tag-pending">No conversation in this result sets
+            ${esc(insCmpSplitLabel(insCmp.split))}.</div>`
+        }
+        return `<div class="ins-tag-pending">Nothing to compare in this result.</div>`
+      }
+
+      /// Read the table if what is on screen is not the answer to the setup.
+      function insEnsureCompare() {
+        const d = insData
+        if (!d || !insSections.compare || d.comparePending) return
+        if (d.compare && d.compareSig === insCmpSig()) return
+        insLoadCompare(d, insLoadSeq)
+      }
+
+      function insCmpCancelRead() {
+        const d = insData
+        if (!d || !d.comparePending) return
+        insStopRead()
+        d.comparePending = false
+        insRenderBody()
+      }
+
+      async function insLoadCompare(d, seq) {
+        const sig = insCmpSig()
+        const split = insCmp.split || { kind: "none", name: "" }
+        const outcomes = insCmp.outcomes.map((o) => ({ ...o }))
+        // The key lists describe the result set, not the setup: read once.
+        const withKeys = !(d.compare && d.compare.keysLoaded)
+        d.comparePending = true
+        try {
+          const cmp = await window.backend.getInsightCompare(
+            insArgs,
+            insUnit,
+            split,
+            outcomes.map((o) => ({ query: o.query || null, filter: o.filter || null })),
+            withKeys,
+          )
+          if (seq !== insLoadSeq || insData !== d) return
+          if (cmp) {
+            if (!withKeys && d.compare) {
+              cmp.contextKeys = d.compare.contextKeys
+              cmp.metadataKeys = d.compare.metadataKeys
+            }
+            cmp.keysLoaded = true
+            cmp.split = insCmp.split
+            cmp.outcomes = outcomes
+            d.compare = cmp
+            d.compareSig = sig
+            d.compareError = null
+          }
+        } catch (e) {
+          if (seq !== insLoadSeq || insData !== d) return
+          d.compareError = String(e)
+        }
+        d.comparePending = false
+        insRenderBody()
+      }
+
+      function insCmpChanged() {
+        insSaveCmp()
+        insEnsureCompare()
+        insEnsureCompareTrend()
+        insRenderBody()
+      }
+
+      function insCmpSetSplit(kind, name) {
+        insCmp.split = kind === "culture" ? { kind, name: "" } : { kind, name }
+        insCmp.base = ""
+        insCloseKeyPicker()
+        insCmpChanged()
+      }
+
+      function insCmpSetBase(label) {
+        insCmp.base = label
+        insSaveCmp()
+        insRenderBody()
+      }
+
+      function insCmpRemoveOutcome(i) {
+        insCmp.outcomes.splice(i, 1)
+        insCmpChanged()
+      }
+
+      function insCmpAddOutcome(o) {
+        const query = String(o.query || "").trim()
+        const filter = o.filter || ""
+        if (!query && !filter) return
+        insCloseKeyPicker()
+        if (insCmp.outcomes.some((x) => x.query === query && x.filter === filter)) return
+        if (insCmp.outcomes.length >= INS_CMP_MAX_OUTCOMES) return
+        insCmp.outcomes.push({ query, filter, label: insCmpOutcomeName({ query, filter }) })
+        insCmpChanged()
+      }
+
+      /// The rows the outcome picker is showing, so a click names one by index
+      /// rather than carrying an expression full of quotes through `onclick`.
+      let insCmpPickRows = []
+
+      function insCmpPick(i) {
+        const r = insCmpPickRows[i]
+        if (r) insCmpAddOutcome(r)
+      }
+
+      /// The split picker: every key this result has, one list, single choice.
+      function insRenderCompareSplitPicker() {
+        const cmp = (insData && insData.compare) || {}
+        const q = (document.getElementById("insKeyPopSearch").value || "").trim().toLowerCase()
+        const list = document.getElementById("insKeyPopList")
+        const matches = (label) => !q || label.toLowerCase().includes(q)
+        const cur = insCmp.split
+        const row = (kind, name, label, note) =>
+          `<button class="ins-keyrow${
+            cur && cur.kind === kind && cur.name === name ? " active" : ""
+          }" onclick="insCmpSetSplit('${esc(kind)}', '${insQuoted(name)}')">
+            <span class="ins-keyrow-name">${esc(label)}</span><em>${esc(note)}</em></button>`
+        let html = ""
+        if (matches("culture")) html += `<div class="ins-keypop-group">Culture</div>` + row("culture", "", "Culture", "the conversation's language")
+        for (const [kind, label, keys] of [
+          ["context", "Context", cmp.contextKeys],
+          ["metadata", "Metadata", cmp.metadataKeys],
+        ]) {
+          const shown = (keys || []).filter((k) => matches(k.name) && !(kind === "metadata" && insMetaHidden(k.name)))
+          if (!shown.length) continue
+          html += `<div class="ins-keypop-group">${esc(label)}</div>`
+          html += shown
+            .map((k) =>
+              row(kind, k.name, k.name, insNum(k.sessions) + " conversations · " + insPlural(k.distinctValues, "values")),
+            )
+            .join("")
+        }
+        list.innerHTML =
+          html ||
+          (cmp.keysLoaded
+            ? `<div class="ins-keypop-empty">No key matches &ldquo;${esc(q)}&rdquo;.</div>`
+            : `<div class="ins-keypop-empty"><span class="mini-spinner"></span> Reading which keys this result has…</div>`)
+      }
+
+      /// The outcome picker: the pills, then every metadata and context value,
+      /// and whatever is typed as a search expression of its own.
+      function insRenderCompareOutcomePicker() {
+        const raw = (document.getElementById("insKeyPopSearch").value || "").trim()
+        const q = raw.toLowerCase()
+        const list = document.getElementById("insKeyPopList")
+        const matches = (label) => !q || label.toLowerCase().includes(q)
+        const rows = []
+        const groups = []
+        const pills = INS_CMP_PILLS.filter((p) => matches(p.label))
+        if (pills.length) groups.push(["Filters", pills.map((p) => ({ filter: p.filter, query: "", label: p.label, note: "" }))])
+        const tagQ = (v) => '"' + String(v).split('"').join("") + '"'
+        for (const [kind, label, prefix] of [
+          ["metadata", "Metadata", "meta:"],
+          ["context", "Context", "ctx:"],
+        ]) {
+          const opts = (CTX_KINDS[kind].options() || []).filter(
+            (o) => !(kind === "metadata" && insMetaHidden(o.name)) && matches(o.name + " = " + o.value),
+          )
+          if (!opts.length) continue
+          groups.push([
+            label,
+            opts.slice(0, 80).map((o) => ({
+              filter: "",
+              query: prefix + tagQ(o.name) + "=" + tagQ(o.value),
+              label: o.name + " = " + (o.value === "" ? "(empty)" : o.value),
+              note: o.count != null ? insNum(o.count) + " conversations, all dates" : "",
+            })),
+          ])
+        }
+        // Typed text that is already a chip (`meta:"k"="v"`, `entity:x`, an
+        // id) goes first, so Enter takes it; plain words go last, so Enter
+        // still takes the value they filtered to.
+        const expr = raw
+          ? [{ filter: "", query: raw, label: "Search: " + raw, note: "any expression the Conversations bar takes" }]
+          : []
+        const looksLikeChip = /^(meta|ctx|entity):|^(qa|dn)-\d/i.test(raw) || raw.includes(" AND ") || raw.includes(" OR ")
+        if (expr.length && looksLikeChip) groups.unshift(["Expression", expr])
+        else if (expr.length) groups.push(["Expression", expr])
+        let html = ""
+        for (const [label, items] of groups) {
+          html += `<div class="ins-keypop-group">${esc(label)}</div>`
+          for (const it of items) {
+            const i = rows.push(it) - 1
+            html += `<button class="ins-keyrow" onclick="insCmpPick(${i})">
+              <span class="ins-keyrow-name">${esc(it.label)}</span><em>${esc(it.note)}</em></button>`
+          }
+        }
+        insCmpPickRows = rows
+        list.innerHTML =
+          html ||
+          `<div class="ins-keypop-empty">Type a search expression, such as
+            <code>meta:"escalation"="livechat"</code>.</div>`
+      }
+
+      /// The tag values the outcome picker offers are the Conversations
+      /// filter's own lists — loaded on first use, as the filter popover does.
+      async function insCmpEnsureTagOptions() {
+        let changed = false
+        for (const kind of ["metadata", "context"]) {
+          const k = CTX_KINDS[kind]
+          if (k.loaded()) continue
+          try {
+            k.setOptions((await k.load()) || [])
+            k.setLoaded(true)
+            changed = true
+          } catch (e) {
+            /* the picker still takes pills and typed expressions */
+          }
+        }
+        if (changed && insKeyPopKind === "compareOutcome") insRenderKeyPicker()
+      }
+
       /// What sits above the table: the state of the arrangement, and — while
       /// editing — the lines that cannot be dragged into existence.
       ///
@@ -38248,8 +39709,14 @@
       }
 
       function insCardHtml(card) {
-        const body = card.table
+        const body = card.compare
+          ? insCompareTableHtml(card.table)
+          : card.table
           ? insSegEditBar(card.table) + insSegmentTableHtml(card.table, insSegEditing)
+          : card.themed
+          ? `<div class="ins-chart ins-chart-themed" style="background:${esc(insExportTheme().surface)}">${
+              insRenderChart(card.spec, insExportTheme()).svg
+            }</div>`
           : `<div class="ins-chart">${
               insRenderChart(card.spec, INS_THEME_SCREEN).svg
             }</div>`
@@ -38257,11 +39724,11 @@
           <div class="ins-card-head">
             <div class="ins-card-titles">
               <h5>${esc(card.title)}</h5>
-              ${card.note ? `<p>${esc(card.note)}</p>` : ""}
+              ${card.screenNote || card.note ? `<p>${esc(card.screenNote || card.note)}</p>` : ""}
             </div>
             <div class="ins-card-actions">
               ${
-                card.table
+                card.table && !card.compare
                   ? `<button class="ins-act${insSegEditing ? " on" : ""}"
                        onclick="insSegSetEditing(${!insSegEditing})"
                        title="Reorder, rename and remove the lines of this table">
@@ -38352,6 +39819,9 @@
         clearTimeout(insKeyPopTimer)
         pop.classList.remove("leaving")
         search.value = ""
+        search.placeholder =
+          kind === "compareOutcome" ? "Filter, or type a search expression…" : "Filter keys…"
+        if (kind === "compareOutcome") insCmpEnsureTagOptions()
         insRenderKeyPicker()
         // Shown before it is measured, and placed before the frame ends, so
         // the intermediate position is never painted.
@@ -38424,6 +39894,14 @@
         if (!d) return
         if (kind === "segments") {
           insRenderSegmentPicker()
+          return
+        }
+        if (kind === "compareSplit") {
+          insRenderCompareSplitPicker()
+          return
+        }
+        if (kind === "compareOutcome") {
+          insRenderCompareOutcomePicker()
           return
         }
         const groups = (
@@ -38995,14 +40473,16 @@
           <div class="ins-export-group">
             <h4>Numbers</h4>
             <div class="ins-export-row">
-              <button class="btn-primary" onclick="insExportChartData('tsv', false)">Copy TSV</button>
+              <button class="btn-primary" onclick="insExportTableRich()">Copy as table</button>
+              <button class="btn-secondary" onclick="insExportChartData('tsv', false)">Copy TSV</button>
               <button class="btn-secondary" onclick="insExportChartData('md', false)">Copy Markdown</button>
               <button class="btn-secondary" onclick="insExportChartData('csv', true)">Save CSV…</button>
               <button class="btn-secondary" onclick="insExportChartData('tsv', true)">Save TSV…</button>
               <p class="hint">
-                TSV pastes into a spreadsheet as cells, one block per breakdown
-                with its heading on its own row — the shape the hand-built
-                version already has.
+                Copy as table pastes a formatted table, with its title and note,
+                into an email, a document or Slack — and as cells into a
+                spreadsheet. TSV pastes plain cells, one block per breakdown
+                with its heading on its own row.
               </p>
             </div>
           </div>`
@@ -39193,6 +40673,41 @@
             text,
           ),
           format.toUpperCase(),
+        )
+      }
+
+      /// One table card as a formatted table: its title, its note and the
+      /// table, as HTML, with the TSV beside it as the plain-text flavour — so
+      /// an email or a document gets the table and a spreadsheet still gets
+      /// cells. The same `insReportTableHtml` the dashboard report uses, so a
+      /// table copied alone and the same table in the report are one thing.
+      function insTableClipHtml(card) {
+        const C = { ink: "#111827", muted: "#6b7280", grid: "#e8eaee" }
+        return (
+          `<div style="${INS_MAIL_FONT}color:${C.ink}">` +
+          `<div style="font-size:14px;font-weight:700;margin:0 0 2px">${esc(card.title)}</div>` +
+          (card.note
+            ? `<div style="font-size:11px;color:${C.muted};margin:0 0 8px;max-width:720px">${esc(card.note)}</div>`
+            : "") +
+          insReportTableHtml(card.table, C) +
+          `</div>`
+        )
+      }
+
+      function insExportTableRich() {
+        const card = insExportCardFor(insExportCardId)
+        if (!card || !card.table) return
+        const { html, tsv } = insWithLang(insExportLang, () => ({
+          html: insTableClipHtml(card),
+          tsv: insTableTsv(card.table),
+        }))
+        insWriteClipboard(
+          [
+            ["text/html", new Blob([html], { type: "text/html" })],
+            ["text/plain", new Blob([tsv], { type: "text/plain" })],
+          ],
+          "“" + card.title + "” copied as a table",
+          tsv,
         )
       }
 
@@ -39983,6 +41498,13 @@
       document.getElementById("insSettingsModal").addEventListener("click", (e) => {
         if (e.target === e.currentTarget) insCloseSettings()
       })
+      // The dashboard's date calendar closes on a click outside it.
+      document.addEventListener("mousedown", (e) => {
+        if (!insCalIsOpen()) return
+        if (e.target.closest("#insCalPop, #insRangeBtn")) return
+        insCloseCal()
+      })
+
       insBindTooltips(document.getElementById("insBody"))
       insBindChartNav(document.getElementById("insBody"))
       for (const btn of document.querySelectorAll("#insUnitToggle button")) {
@@ -40001,6 +41523,10 @@
         // first — one press, one thing dismissed.
         if (insKeyPopKind) {
           insCloseKeyPicker()
+          return
+        }
+        if (insCalIsOpen()) {
+          insCloseCal()
           return
         }
         // Extended rather than given its own listener: a second `keydown`

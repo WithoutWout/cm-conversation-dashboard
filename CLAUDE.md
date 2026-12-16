@@ -148,6 +148,8 @@ Data files (read-only, never committed, placed in a user-selected folder):
 | `get_insight_tags`    | `getInsightTags(args, unit, keys)` | The Context and Metadata sections, read *after* the dashboard paints — see `docs/insights.md` → "Why it is two reads, not one". `keys` is `{context, metadata, contextOn, metadataOn}` — which key each section is charting, and whether it was asked for at all |
 | `get_insight_tag_values` | `getInsightTagValues(args, unit, kind, name)` | One tag key's values, for switching the Context or Metadata chart |
 | `get_insight_segments` | `getInsightSegments(args, unit, breakdowns, withKeys, totalOnly)` | The Segments table: a Total row plus one block per breakdown, each row carrying feedback volume, positive share, recognition rate, recognition quality and interaction count. `breakdowns` is a list of `{kind, name}` where `kind` is `"culture"` \| `"context"` \| `"metadata"`. Counts as CM.com's dashboards do, in both readings — the interactions inside the date range, each under its own context, latest rating per answer, CM.com's recognition definitions; see `docs/insights.md` → "Counted as CM.com counts". `unit` is passed only to keep the scope cache aligned. `withKeys` (default true) also returns the context/metadata keys this result set has, for the picker — they are the fixed cost of the call and describe the result set rather than the breakdowns, so the renderer reads them once per payload. See `docs/insights.md` → "The Segments table" |
+| `get_insight_compare` | `getInsightCompare(args, unit, split, outcomes, withKeys)` | The Compare table: the result split by `split` (`{kind, name}`, `kind` `"context"` \| `"metadata"` \| `"culture"`, or `"none"` for the key lists alone), and per slice how many conversations had each outcome (`[{query?, filter?}]`, at most six, each a search of its own met against the resolved result set). Returns `{total, rows, mixed, notSet, foldedValues, foldedConversations, contextKeys, metadataKeys}`, every row `{label, conversations, hits[]}`. Conversations in both readings. See `docs/insights.md` → "Compare" |
+| `get_insight_compare_trend` | `getInsightCompareTrend(args, unit, split, outcomes)` | The Compare line graph's data, read only when the user asks for it: per UTC hour (`YYYY-MM-DDTHH` of the conversation's start) × compared value (case-folded), `{hour, value, conversations, hits[]}`. Conversations with several values are left out. The renderer folds hours into display-timezone days. See `docs/insights.md` → "Compare over time, on request" |
 | `get_search_feedback` | `getSearchFeedback(args)`         | `{ rated, positive }` — of the answers a Conversations search **matched**, across every result, how many were rated and how many got a thumbs up (latest rating counts). Equal to the Insights interactions reading's Positive feedback tile, read in one query without its temp tables. `null` when cancelled. See `docs/search.md` → "The positive share beside the count" |
 | `cancel_db_query`     | `cancelDbQuery()`                | Interrupts whatever the conversations database is running — a session search or an Insights read. A no-op when nothing is running |
 
@@ -475,12 +477,13 @@ The orientation map for the whole window. It says what is on screen and where;
 <div#insightsModal>
   header row 1: hero count + what it counts | Conversations / Interactions
                 toggle | Choose data | ⚙ Insights settings | Export | ✕
-  header row 2: what the slice holds | chips describing the search this is
-                | one quiet UTC badge
+  header row 2: what the slice holds | Dates chip — a button: the shared
+                calendar, from/until hours and quick ranges, re-reads the dashboard, the search
+                keeps its dates | chips describing the search | one quiet UTC badge
   body, on open — the chooser, and nothing is read until it is answered:
     what the current search matched
     Count: Conversations / Interactions, each with what it means
-    Sections: Volume · Quality · Context · Metadata · Content · Segments, each
+    Sections: Volume · Quality · Context · Metadata · Content · Compare · Segments, each
               with what it answers and what it costs (fast / medium / slower)
     Build N sections
   body, once built (one scrolling canvas, not tabs; section headings are sticky):
@@ -495,6 +498,14 @@ The orientation map for the whole window. It says what is on screen and where;
     Metadata — one key button (searchable picker) + its values
     Content  — entities · opening questions (conversations only) ·
                Articles · Dialogs · Dialog nodes · cultures
+    Compare  — "Split by <key>" (single picker over Culture · context ·
+               metadata keys) · a chip per outcome (pill, tag value or any
+               search expression) · Add an outcome; then one table: per value
+               conversations · per outcome had it / % / vs baseline (pp, 95%
+               interval) / p, Several values and Not set rows, "make baseline"
+               on hover, and a verdict line per comparison; Line graph (on
+               request only) adds a chart per outcome, a line per value per
+               day, drawn in the export palette
     Segments — one full-width table, not a chart: a chip per breakdown and a
                searchable multi-select picker over Culture · context keys ·
                metadata keys, "Filters apply to: every row · Total row only",
@@ -742,6 +753,7 @@ Always use these terms in the UI:
 | `cm-insights-segment-total-only` | `"1"` to apply the search's filters to the Segments **Total** row only, the breakdown rows counting every conversation in the date range; anything else, including absent, filters every row. See `docs/insights.md` → "Filters on the Total row only" |
 | `cm-insights-segment-utc-days` | `"1"` to read the Segments table's date range as UTC days, as CM.com's dashboards do, while the rest of the app stays in the display timezone; anything else, including absent, uses the display timezone. See `docs/insights.md` → "UTC days" |
 | `cm-insights-segments`     | JSON array of `{kind, name}` (`kind`: `"culture"` \| `"context"` \| `"metadata"`) — which slices the Insights Segments table compares. Read entry by entry, so a hand-edited file cannot introduce an unknown kind or a duplicate row. An empty array is a legitimate state: the Total row alone is still an answer |
+| `cm-insights-compare`      | JSON `{split, outcomes, base}` — the Insights Compare setup: `split` `{kind, name}` or null, `outcomes` `[{query, filter, label}]` (at most six; `filter` one of the Conversations pills), `base` the baseline value's label. Read field by field (`insCmpLoad`). See `docs/insights.md` → "Compare" |
 | `cm-export-filters`        | JSON array of `{ id, field, pattern, isRegex, enabled }` (`field`: `"entity"` \| `"content"` \| `"sentence"` \| `"context"`, missing = `"entity"`) — global smart-exclusion patterns for Collections export. `"sentence"` cuts only the matching sentence; see `docs/collections.md` |
 | `cm-condense-entities`     | `"0"` to show trigger phrases verbatim on the Article cards and in the Article info modal; anything else, including absent, condenses them into the unique Entities they are made of. No longer decides the Collections export. See `docs/collections.md` → "Condensed Entities on Article cards" |
 | `cm-trigger-style`         | How the Collections export writes triggers: `"phrases"` (the fewest phrases holding every Entity), `"words"`, `"names"` (Entity names) or `"all"` (every phrase). Absent means `"all"` if `cm-condense-entities` is `"0"`, else `"phrases"`. See `docs/collections.md` → "Trigger styles" |

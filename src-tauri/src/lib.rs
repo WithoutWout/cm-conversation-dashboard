@@ -7787,7 +7787,9 @@ DROP TABLE IF EXISTS temp.insight_sessions;\
 DROP TABLE IF EXISTS temp.insight_matches;\
 DROP TABLE IF EXISTS temp.insight_weights;\
 DROP TABLE IF EXISTS temp.insight_segment_stats;\
-DROP TABLE IF EXISTS temp.insight_ratings;";
+DROP TABLE IF EXISTS temp.insight_ratings;\
+DROP TABLE IF EXISTS temp.insight_compare_split;\
+DROP TABLE IF EXISTS temp.insight_compare_hits;";
 
 /// A turn that carries a thumbs rating at all, and one that carries a positive
 /// one.
@@ -8858,6 +8860,471 @@ fn conversation_segments_scoped(
         },
         !split,
     ))
+}
+
+// ── Compare ──────────────────────────────────────────────────────────────────
+//
+// "Did variant B need live chat less often than variant A?" Segments compares
+// slices on fixed measures; Compare compares them on an *outcome the user
+// names* — any expression the search bar takes, or a pill — and reads it as a
+// share of each slice's conversations. See docs/insights.md → "Compare".
+//
+// Per conversation, always. An A/B variant is assigned to a conversation, and
+// "needed live chat" is something a conversation did, so counting turns would
+// weight a long conversation as many. The unit toggle is passed through only
+// to keep the scope cache aligned, as Segments does.
+
+/// How many values of the split key get a row before the rest are folded.
+/// A comparison of more than a dozen slices is a distribution, which the
+/// Context and Metadata sections already draw.
+const INSIGHT_COMPARE_VALUES: usize = 12;
+/// How many outcomes one read may carry — each is a search of its own.
+const INSIGHT_COMPARE_MAX_OUTCOMES: usize = 6;
+
+/// What the slices are split by.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InsightCompareSplit {
+    kind: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// One outcome: a search expression, a pill, or both (ANDed, as on the bar).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InsightCompareOutcome {
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    filter: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InsightCompareRow {
+    label: String,
+    conversations: i64,
+    /// Per outcome, in the order asked: conversations of this row that had it.
+    hits: Vec<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InsightCompare {
+    total: InsightCompareRow,
+    /// One row per value, most conversations first.
+    rows: Vec<InsightCompareRow>,
+    /// Conversations that carried more than one value of the key. Not under
+    /// either value: in an A/B test they saw both, and counting them twice
+    /// would put the same escalation on both sides of the comparison.
+    mixed: InsightCompareRow,
+    /// Conversations that never set the key.
+    not_set: InsightCompareRow,
+    /// Values past `INSIGHT_COMPARE_VALUES`, and the conversations they held.
+    folded_values: i64,
+    folded_conversations: i64,
+    context_keys: Vec<InsightSegmentKey>,
+    metadata_keys: Vec<InsightSegmentKey>,
+}
+
+const INSIGHT_COMPARE_TABLES: &str = "\
+DROP TABLE IF EXISTS temp.insight_compare_split;\
+CREATE TEMP TABLE insight_compare_split (\
+    session_uuid TEXT PRIMARY KEY,\
+    grp          TEXT NOT NULL,\
+    label        TEXT NOT NULL,\
+    mixed        INTEGER NOT NULL\
+);\
+DROP TABLE IF EXISTS temp.insight_compare_hits;\
+CREATE TEMP TABLE insight_compare_hits (\
+    session_uuid TEXT NOT NULL,\
+    outcome      INTEGER NOT NULL,\
+    PRIMARY KEY (session_uuid, outcome)\
+);";
+
+/// The pills an outcome may name — the same set the Conversations bar offers.
+fn compare_filter_ok(f: &str) -> bool {
+    matches!(
+        f,
+        "all" | "genai" | "neg_feedback" | "pos_feedback" | "any_feedback" | "low_recog" | "zero_recog"
+    )
+}
+
+/// The outcome as a search of its own: the outcome's expression and pill over
+/// the search's date range, read with the search's own text settings. The
+/// search's other filters are not repeated — the result is met against
+/// `insight_sessions`, which already holds them.
+fn compare_outcome_args(args: &GetSessionsArgs, outcome: &InsightCompareOutcome) -> GetSessionsArgs {
+    GetSessionsArgs {
+        date_from: args.date_from.clone(),
+        date_to: args.date_to.clone(),
+        filter: outcome.filter.clone().filter(|f| !f.is_empty()),
+        query: outcome.query.clone().filter(|q| !q.trim().is_empty()),
+        query_regex: Some(false),
+        query_scope: args.query_scope.clone(),
+        query_entities: args.query_entities,
+        low_recog_threshold: args.low_recog_threshold,
+        ..Default::default()
+    }
+}
+
+/// The Compare table over a resolved scope. Split out of the command, as the
+/// other Insights reads are, so a test can run it on a real `Connection`.
+fn conversation_compare(
+    conn: &Connection,
+    args: &GetSessionsArgs,
+    split: &InsightCompareSplit,
+    outcomes: &[InsightCompareOutcome],
+    with_keys: bool,
+) -> Result<InsightCompare, String> {
+    compare_prepare(conn, args, split, outcomes)?;
+    compare_summary(conn, outcomes.len(), with_keys)
+}
+
+/// Fill `insight_compare_split` (which slice each conversation is in) and
+/// `insight_compare_hits` (which outcomes it had). Shared by the table and the
+/// trend, so the two cannot disagree about who is in a slice.
+fn compare_prepare(
+    conn: &Connection,
+    args: &GetSessionsArgs,
+    split: &InsightCompareSplit,
+    outcomes: &[InsightCompareOutcome],
+) -> Result<(), String> {
+    if outcomes.len() > INSIGHT_COMPARE_MAX_OUTCOMES {
+        return Err(format!("At most {INSIGHT_COMPARE_MAX_OUTCOMES} outcomes."));
+    }
+    for o in outcomes {
+        if let Some(f) = o.filter.as_deref() {
+            if !f.is_empty() && !compare_filter_ok(f) {
+                return Err(format!("Unknown outcome filter: {f}"));
+            }
+        }
+    }
+    conn.execute_batch(INSIGHT_COMPARE_TABLES).map_err(insight_err)?;
+
+    // ── Which slice each conversation is in ──
+    // Context and metadata are per conversation in their index tables; a
+    // conversation is in a value's slice when that is the only value of the
+    // key it carried. Values fold case, as everywhere else in Insights.
+    match split.kind.as_str() {
+        "context" | "metadata" => {
+            let table = if split.kind == "context" { "context_index" } else { "metadata_index" };
+            if split.name.trim().is_empty() {
+                return Err("Choose a key to compare by.".into());
+            }
+            conn.execute(
+                &format!(
+                    "INSERT INTO insight_compare_split (session_uuid, grp, label, mixed) \
+                     SELECT s.session_uuid, LOWER(MIN(t.value)), MIN(t.value), \
+                            COUNT(DISTINCT LOWER(t.value)) > 1 \
+                     FROM insight_sessions s JOIN {table} t ON t.session_uuid = s.session_uuid \
+                     WHERE t.name = ?1 COLLATE NOCASE \
+                     GROUP BY s.session_uuid"
+                ),
+                params![split.name],
+            )
+            .map_err(insight_err)?;
+        }
+        // The conversation's culture — one per conversation, so nothing is mixed.
+        "culture" => {
+            conn.execute(
+                "INSERT INTO insight_compare_split (session_uuid, grp, label, mixed) \
+                 SELECT session_uuid, LOWER(culture), culture, 0 \
+                 FROM insight_sessions WHERE culture != ''",
+                [],
+            )
+            .map_err(insight_err)?;
+        }
+        // Nothing chosen yet: the read is for the key lists the split picker
+        // offers, and every conversation is "not set".
+        "none" => {}
+        other => return Err(format!("Unknown compare kind: {other}")),
+    }
+
+    // ── Which conversations had each outcome ──
+    for (n, outcome) in outcomes.iter().enumerate() {
+        let oargs = compare_outcome_args(args, outcome);
+        let fq = build_session_filter_query(conn, &oargs)?;
+        let refs: Vec<&dyn ToSql> = fq.param_values.iter().map(|b| b.as_ref()).collect();
+        let sql = format!(
+            r#"WITH
+base_sessions AS (
+    SELECT s.*
+    FROM session_summary s
+    {base_where}
+)
+{search_cte},
+filtered_sessions AS (
+    {filtered_from}
+)
+INSERT OR IGNORE INTO insight_compare_hits (session_uuid, outcome)
+SELECT f.session_uuid, {n}
+FROM filtered_sessions f
+WHERE f.session_uuid IN (SELECT session_uuid FROM insight_sessions)"#,
+            base_where = fq.base_where.as_str(),
+            search_cte = fq.search_cte.as_str(),
+            filtered_from = fq.filtered_from.as_str(),
+        );
+        conn.execute(&sql, refs.as_slice()).map_err(insight_err)?;
+    }
+    Ok(())
+}
+
+fn compare_drop(conn: &Connection) {
+    let _ = conn.execute_batch(
+        "DROP TABLE IF EXISTS temp.insight_compare_split;\
+         DROP TABLE IF EXISTS temp.insight_compare_hits;",
+    );
+}
+
+/// The table, over what `compare_prepare` filled.
+fn compare_summary(conn: &Connection, n_out: usize, with_keys: bool) -> Result<InsightCompare, String> {
+    let hits_for = |where_sql: &str, p: &[&dyn ToSql]| -> Result<(i64, Vec<i64>), String> {
+        let conversations: i64 = conn
+            .query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM insight_sessions s \
+                     LEFT JOIN insight_compare_split c ON c.session_uuid = s.session_uuid \
+                     WHERE {where_sql}"
+                ),
+                p,
+                |r| r.get(0),
+            )
+            .map_err(insight_err)?;
+        let mut hits = vec![0i64; n_out];
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT h.outcome, COUNT(*) FROM insight_sessions s \
+                 LEFT JOIN insight_compare_split c ON c.session_uuid = s.session_uuid \
+                 JOIN insight_compare_hits h ON h.session_uuid = s.session_uuid \
+                 WHERE {where_sql} GROUP BY h.outcome"
+            ))
+            .map_err(insight_err)?;
+        let rows = stmt
+            .query_map(p, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+            .map_err(insight_err)?;
+        for row in rows {
+            let (o, c) = row.map_err(insight_err)?;
+            if let Some(slot) = hits.get_mut(o as usize) {
+                *slot = c;
+            }
+        }
+        Ok((conversations, hits))
+    };
+
+    let (conversations, hits) = hits_for("1", &[])?;
+    let total = InsightCompareRow { label: String::new(), conversations, hits };
+    let (conversations, hits) = hits_for("c.mixed = 1", &[])?;
+    let mixed = InsightCompareRow { label: String::new(), conversations, hits };
+    let (conversations, hits) = hits_for("c.session_uuid IS NULL", &[])?;
+    let not_set = InsightCompareRow { label: String::new(), conversations, hits };
+
+    // The values, most conversations first; the label is the commonest spelling.
+    let mut values: Vec<(String, String, i64)> = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT grp, \
+                   (SELECT c2.label FROM insight_compare_split c2 \
+                     WHERE c2.grp = c.grp AND c2.mixed = 0 \
+                     GROUP BY c2.label ORDER BY COUNT(*) DESC, c2.label LIMIT 1), \
+                   COUNT(*) AS n \
+                 FROM insight_compare_split c WHERE mixed = 0 \
+                 GROUP BY grp ORDER BY n DESC, grp ASC",
+            )
+            .map_err(insight_err)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+            .map_err(insight_err)?;
+        for row in rows {
+            values.push(row.map_err(insight_err)?);
+        }
+    }
+    let mut rows = Vec::new();
+    let mut folded_values = 0i64;
+    let mut folded_conversations = 0i64;
+    for (i, (grp, label, n)) in values.into_iter().enumerate() {
+        if i >= INSIGHT_COMPARE_VALUES {
+            folded_values += 1;
+            folded_conversations += n;
+            continue;
+        }
+        let (conversations, hits) = hits_for("c.mixed = 0 AND c.grp = ?1", &[&grp as &dyn ToSql])?;
+        let label = if label.is_empty() { "(empty)".to_string() } else { label };
+        rows.push(InsightCompareRow { label, conversations, hits });
+    }
+
+    let (context_keys, metadata_keys) = if with_keys {
+        (
+            insight_segment_keys(conn, "context_index")?,
+            insight_segment_keys(conn, "metadata_index")?,
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    compare_drop(conn);
+    Ok(InsightCompare {
+        total,
+        rows,
+        mixed,
+        not_set,
+        folded_values,
+        folded_conversations,
+        context_keys,
+        metadata_keys,
+    })
+}
+
+/// One slice in one UTC hour: the conversations that started then, and how
+/// many of them had each outcome. The renderer folds hours into days in the
+/// display timezone, as it does for Volume — no SQL here knows a timezone.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InsightCompareTrendRow {
+    /// `YYYY-MM-DDTHH` of the conversation's first interaction, UTC.
+    hour: String,
+    /// The slice, case-folded as the table groups it.
+    value: String,
+    conversations: i64,
+    hits: Vec<i64>,
+}
+
+/// The Compare slices over time, for the line graph — read only when asked
+/// for. Conversations that carried several values are left out, as they are
+/// from every compared row of the table.
+fn conversation_compare_trend(
+    conn: &Connection,
+    args: &GetSessionsArgs,
+    split: &InsightCompareSplit,
+    outcomes: &[InsightCompareOutcome],
+) -> Result<Vec<InsightCompareTrendRow>, String> {
+    compare_prepare(conn, args, split, outcomes)?;
+    let mut by: BTreeMap<(String, String), (i64, Vec<i64>)> = BTreeMap::new();
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT substr(s.first_ts, 1, 13) AS hr, c.grp, COUNT(*) \
+                 FROM insight_sessions s JOIN insight_compare_split c ON c.session_uuid = s.session_uuid \
+                 WHERE c.mixed = 0 GROUP BY hr, c.grp",
+            )
+            .map_err(insight_err)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+            .map_err(insight_err)?;
+        for row in rows {
+            let (hr, grp, n) = row.map_err(insight_err)?;
+            by.insert((hr, grp), (n, vec![0; outcomes.len()]));
+        }
+    }
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT substr(s.first_ts, 1, 13) AS hr, c.grp, h.outcome, COUNT(*) \
+                 FROM insight_sessions s JOIN insight_compare_split c ON c.session_uuid = s.session_uuid \
+                 JOIN insight_compare_hits h ON h.session_uuid = s.session_uuid \
+                 WHERE c.mixed = 0 GROUP BY hr, c.grp, h.outcome",
+            )
+            .map_err(insight_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+            })
+            .map_err(insight_err)?;
+        for row in rows {
+            let (hr, grp, o, n) = row.map_err(insight_err)?;
+            if let Some((_, hits)) = by.get_mut(&(hr, grp)) {
+                if let Some(slot) = hits.get_mut(o as usize) {
+                    *slot = n;
+                }
+            }
+        }
+    }
+    compare_drop(conn);
+    Ok(by
+        .into_iter()
+        .map(|((hour, value), (conversations, hits))| InsightCompareTrendRow { hour, value, conversations, hits })
+        .collect())
+}
+
+/// The Compare line graph's data. `None` means the read was cancelled.
+#[tauri::command]
+async fn get_insight_compare_trend(
+    db_state: State<'_, SharedDbState>,
+    args: GetSessionsArgs,
+    unit: Option<String>,
+    split: InsightCompareSplit,
+    outcomes: Option<Vec<InsightCompareOutcome>>,
+) -> Result<Option<Vec<InsightCompareTrendRow>>, String> {
+    let db = db_state.inner().clone();
+    let outcomes = outcomes.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = db.lock().map_err(|e| e.to_string())?;
+        let DbState { conn, insight_scope, .. } = &mut *state;
+        let conn = conn.as_ref().ok_or("No database open.")?;
+        let out = resolve_insight_scope(conn, &args, InsightUnit::parse(unit.as_deref()), insight_scope)
+            .and_then(|_| {
+                let out = conversation_compare_trend(conn, &args, &split, &outcomes);
+                insight_scope.restamp(conn);
+                out
+            });
+        if let Err(e) = &out {
+            if e == INSIGHTS_CANCELLED || e.starts_with("Insights query error") {
+                let _ = conn.execute_batch(INSIGHT_DROP_TEMP);
+                insight_scope.clear();
+            }
+        }
+        match out {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e == INSIGHTS_CANCELLED => Ok(None),
+            Err(e) => Err(e),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The Compare table: the search split by one key, and per slice how many
+/// conversations had each outcome. `None` means the read was cancelled.
+#[tauri::command]
+async fn get_insight_compare(
+    db_state: State<'_, SharedDbState>,
+    args: GetSessionsArgs,
+    unit: Option<String>,
+    split: InsightCompareSplit,
+    outcomes: Option<Vec<InsightCompareOutcome>>,
+    with_keys: Option<bool>,
+) -> Result<Option<InsightCompare>, String> {
+    let db = db_state.inner().clone();
+    let outcomes = outcomes.unwrap_or_default();
+    let with_keys = with_keys.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = db.lock().map_err(|e| e.to_string())?;
+        let DbState { conn, insight_scope, .. } = &mut *state;
+        let conn = conn.as_ref().ok_or("No database open.")?;
+        let out = resolve_insight_scope(conn, &args, InsightUnit::parse(unit.as_deref()), insight_scope)
+            .and_then(|_| {
+                let out = conversation_compare(conn, &args, &split, &outcomes, with_keys);
+                // Our own temp writes move `total_changes()`; see `restamp`.
+                insight_scope.restamp(conn);
+                out
+            });
+        if let Err(e) = &out {
+            // A bad request (an unknown kind, too many outcomes) says nothing
+            // about the resolved tables; only a failed or interrupted query does.
+            if e == INSIGHTS_CANCELLED || e.starts_with("Insights query error") {
+                let _ = conn.execute_batch(INSIGHT_DROP_TEMP);
+                insight_scope.clear();
+            }
+        }
+        match out {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e == INSIGHTS_CANCELLED => Ok(None),
+            Err(e) => Err(e),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The Segments table, over the same result set every other Insights read uses.
@@ -13175,6 +13642,8 @@ pub fn run() {
             get_insight_tags,
             get_insight_tag_values,
             get_insight_segments,
+            get_insight_compare,
+            get_insight_compare_trend,
             export_conversations_for_ai,
             cancel_db_query,
             get_session_interactions,
@@ -18122,6 +18591,82 @@ mod insights {
         assert!(!cache.segment_stats, "a different search drops the rollup");
         let after = conversation_segments(&conn, &GetSessionsArgs::default(), &[], cache.segment_stats, true).expect("segments");
         assert_eq!(after.total.interactions, 1, "only the zero-recognition conversation");
+    }
+
+    /// The A/B question Compare exists for: split by a context key, and per
+    /// variant how many conversations had an outcome. A conversation that saw
+    /// both variants is on neither side, and values fold case.
+    #[test]
+    fn compare_splits_by_a_key_and_counts_each_outcome_per_slice() {
+        let t = |session| Turn { session, culture: "nl", feedback: "", recog_type: "Entity Recognition", quality: 90.0, main_type: "QA" };
+        let zero = Turn { session: "s2", culture: "nl", feedback: "", recog_type: "No Recognition", quality: 0.0, main_type: "QA" };
+        let conn = seed_segments(
+            &[t("s1"), zero, t("s3"), t("s4"), t("s5"), t("s6"), t("s6"), t("s7")],
+            &[
+                ("abVariant", "A", "s1"),
+                ("abVariant", "A", "s2"),
+                ("abVariant", "B", "s3"),
+                ("abVariant", "B", "s4"),
+                ("abVariant", "b", "s5"),
+                ("abVariant", "A", "s6"),
+                ("abVariant", "B", "s6"),
+            ],
+        );
+        for s in ["s1", "s4", "s6", "s7"] {
+            conn.execute(
+                "INSERT INTO metadata_index (name, value, session_uuid) VALUES ('escalation', 'livechat', ?1)",
+                params![s],
+            )
+            .expect("metadata");
+        }
+        let mut cache = InsightScopeCache::default();
+        let args = GetSessionsArgs::default();
+        resolve_insight_scope(&conn, &args, InsightUnit::Conversations, &mut cache).expect("scope");
+        let split = InsightCompareSplit { kind: "context".into(), name: "abvariant".into() };
+        let outcomes = [
+            InsightCompareOutcome { query: Some(r#"meta:"escalation"="livechat""#.into()), filter: None },
+            InsightCompareOutcome { query: None, filter: Some("zero_recog".into()) },
+        ];
+        let c = conversation_compare(&conn, &args, &split, &outcomes, true).expect("compare");
+        assert_eq!(c.total.conversations, 7);
+        assert_eq!(c.total.hits, vec![4, 1]);
+        let row = |l: &str| c.rows.iter().find(|r| r.label.eq_ignore_ascii_case(l)).expect(l);
+        assert_eq!(c.rows.len(), 2, "B and b are one value");
+        assert_eq!(c.rows[0].label, "B", "most conversations first, the commonest spelling");
+        assert_eq!((row("B").conversations, row("B").hits.clone()), (3, vec![1, 0]));
+        assert_eq!((row("A").conversations, row("A").hits.clone()), (2, vec![1, 1]));
+        assert_eq!((c.mixed.conversations, c.mixed.hits.clone()), (1, vec![1, 0]));
+        assert_eq!((c.not_set.conversations, c.not_set.hits.clone()), (1, vec![1, 0]));
+        assert!(c.context_keys.iter().any(|k| k.name == "abVariant"));
+
+        // The outcome is met against the search: narrowed to zero recognition,
+        // only s2 is left, and it did not escalate.
+        let narrowed = GetSessionsArgs { filter: Some("zero_recog".into()), ..Default::default() };
+        resolve_insight_scope(&conn, &narrowed, InsightUnit::Conversations, &mut cache).expect("scope");
+        let c = conversation_compare(&conn, &narrowed, &split, &outcomes, false).expect("compare");
+        assert_eq!(c.total.conversations, 1);
+        assert_eq!(c.rows.len(), 1);
+        assert_eq!(c.rows[0].hits, vec![0, 1]);
+
+        // The trend counts the same compared slices, by the hour each
+        // conversation started — every seeded turn is 2026-06-01 09:00.
+        resolve_insight_scope(&conn, &args, InsightUnit::Conversations, &mut cache).expect("scope");
+        let t = conversation_compare_trend(&conn, &args, &split, &outcomes).expect("trend");
+        assert!(t.iter().all(|r| r.hour == "2026-06-01T09"));
+        let b = t.iter().find(|r| r.value == "b").expect("b");
+        assert_eq!((b.conversations, b.hits.clone()), (3, vec![1, 0]));
+        assert_eq!(t.iter().map(|r| r.conversations).sum::<i64>(), 5, "the mixed one and the unset one are left out");
+        resolve_insight_scope(&conn, &narrowed, InsightUnit::Conversations, &mut cache).expect("scope");
+
+        // Before a key is chosen the read is for the picker's key lists.
+        let none = InsightCompareSplit { kind: "none".into(), name: String::new() };
+        let c = conversation_compare(&conn, &narrowed, &none, &[], true).expect("compare");
+        assert!(c.rows.is_empty());
+        assert_eq!(c.not_set.conversations, 1);
+        assert!(!c.context_keys.is_empty());
+
+        let bad = [InsightCompareOutcome { query: None, filter: Some("drop table".into()) }];
+        assert!(conversation_compare(&conn, &narrowed, &split, &bad, false).is_err());
     }
 
     /// CM.com counts a session on the day it started and an interaction on the
