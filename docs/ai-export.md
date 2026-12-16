@@ -9,7 +9,7 @@ _Split out of `CLAUDE.md`. Read this before changing anything it covers._
 The Conversations toolbar's **Export for AI** button writes the *entire current search result set* (not just the visible page — the export SQL has no `LIMIT`) to a `.jsonl` file, one JSON object per session, for pasting into an LLM or analysing with a script.
 
 - Takes the same `GetSessionsArgs` as `get_sessions`, so the export is exactly what the user is looking at. The renderer reuses `lastConvSearchArgs`.
-- **Schema v6 is header + body, and that split is the point.** `write_ai_export` emits one `record_type: "export_header"` line (`schema_version`, `exported_at`, `session_count`, `search_context`, `interaction_scope`, `legend`) followed by one `record_type: "session"` line per conversation (`session_index`, `session`, `feedback_targets`, `chat_trace`). Everything constant lives in the header — v3 repeated `schema_version`/`exported_at`/the whole `search_context` on every line, which on a few thousand sessions is a lot of tokens spent saying the same thing, and it invited a model to over-weight the filter metadata. Don't move them back.
+- **Schema v6 is header + body, and that split is the point** (v7 added `tags_included` — see "Context and metadata" below). `write_ai_export` emits one `record_type: "export_header"` line (`schema_version`, `exported_at`, `session_count`, `search_context`, `interaction_scope`, `legend`) followed by one `record_type: "session"` line per conversation (`session_index`, `session`, `feedback_targets`, `chat_trace`). Everything constant lives in the header — v3 repeated `schema_version`/`exported_at`/the whole `search_context` on every line, which on a few thousand sessions is a lot of tokens spent saying the same thing, and it invited a model to over-weight the filter metadata. Don't move them back.
 - **v6 is v5 with a query language.** `search_context` lost `queryIds`, `queryIdsOnly`, `queryIdType` and `entityFilters` — the search bar is one boolean expression now and its `query` string says all four — and the `legend` gained a `query` entry spelling that grammar out. A file whose filter is `dn-6391 AND NOT entity:camper` and whose legend does not say what `AND NOT` or `entity:` mean is misleading to the model reading it; see `docs/search.md` → "The search bar is one expression".
   - `session_count` in the header + contiguous `session_index` from 0 is how a reader detects a truncated file. `session_index: 0` survives `prune_empty_json` because numbers are never "empty" — don't switch it to a string.
   - The `legend` documents every field a cold reader would otherwise guess at (the `recognition_quality` 0–100 scale, what `dialogs[].status: "End"` means, how certain a `target_resolution` is, that missing keys mean "no value"). It costs ~200 tokens once. If you add a field to a turn, add a legend line for it.
@@ -38,6 +38,40 @@ The one option is `matchedTurnsOnly`, and it changes the per-session query from 
 - **The header states which of the two it is** (`interaction_scope`), with a legend entry. The same search produces two very different files, and a model reading one has no way to tell which without being told — including that under `matched_turns` a `chat_trace` is a *subset* of the conversation, so the turns around a match are simply not there.
 - **It changes what is in a conversation, never which conversations there are.** `a_narrowed_export_keeps_every_conversation_and_drops_the_unmatched_turns` pins both halves: a scope that dropped conversations would be a different search wearing an export option's label.
 - **`planned_turns` is counted from the match table when narrowed**, rather than summed from `interaction_count` — otherwise the size warning would describe a file several times larger than the one about to be written.
+
+## Context and metadata, when asked for
+
+Two checkboxes under **Also include** — `includeContexts` and
+`includeMetadata` on `AiExportOptions` (`AiExportTags` inside the writer) — add
+the tags a conversation carried, so a model can use them where a question
+needs them ("do app users ask this more than web users?", "which topic did the
+failing answers belong to?"). Both are off by default and remembered for the
+session only; they mean the same for every search, unlike the scope.
+
+- **A turn's `contexts` is `{name: value}`, written where it changes.** CM.com
+  repeats the whole context set on every turn, and it barely changes within a
+  conversation — repeating it would mostly be tokens saying nothing new. It is
+  written on the first turn that has one and again on a turn where the set
+  differs, always as the whole set, so a reader never has to merge. A turn
+  with no context at all (a feedback row, typically) neither writes nor resets
+  it — otherwise the next turn would re-send an unchanged set.
+- **A turn's `metadata` is the answer's `OutputMetadata` as `{key: value}`**,
+  read by `metadata_index_rows` — the same reader the `meta:` filter is built
+  on, so the keys are spelled as the query spells them (nested values
+  flattened to `key.sub`) and the per-message ids and clocks
+  (`META_EXCLUDED_KEYS`) are left out. Written on every turn that has any:
+  it is a fact about that answer, not about the conversation.
+- **The header's `tags_included` says which were exported — `{contexts, metadata}` as booleans, so it survives `prune_empty_json` even with both off.**
+  Without it a turn with no `contexts` could mean "no context" or "not
+  exported". The legend gains a `contexts` / `metadata` line only when the set
+  is in the file. This is why the schema went to **v7**.
+- The columns are read only when asked for (`''` otherwise): the context is a
+  `context_blobs` lookup per row, and neither column is small.
+- Empty values are dropped, as everywhere in this file.
+- `tags_are_exported_only_when_asked_and_contexts_only_where_they_change`
+  pins all of the above.
+- The hidden-metadata rules in Settings are not applied: they are display
+  only (`docs/search.md` → "Hidden metadata").
 
 ## Content: Share Content → Export for AI
 
